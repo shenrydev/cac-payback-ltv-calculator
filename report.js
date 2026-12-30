@@ -98,7 +98,11 @@
     else {
       parts.push("CAC " + F.money(m.cac, result.currency) + ".");
       if (m.paybackMargin !== null) {
-        if (m.paybackMarginPastCap) parts.push("Not paid back on gross margin within the cap of " + F.months(result.cap) + ".");
+        if (m.paybackMarginPastCap)
+          parts.push(
+            "Not paid back on gross margin within the cap of " + F.months(result.cap) +
+              (m.breakEven !== null && m.breakEven > 0 ? ", but the curve, which counts churn and expansion, breaks even in month " + m.breakEven + "." : ".")
+          );
         else parts.push("Paid back in " + F.months(m.paybackMargin) + " on gross margin.");
       } else if (m.paybackMarginReason) parts.push("Never paid back: " + m.paybackMarginReason.charAt(0).toLowerCase() + m.paybackMarginReason.slice(1));
     }
@@ -184,7 +188,12 @@
     add(m.cacReason);
     add(m.paybackMarginReason);
     if (m.paybackMarginPastCap)
-      add("CAC / margin per month comes to " + F.months(m.paybackMargin) + ", which is past the cap of " + F.months(result.cap) + ". So it is not paid back inside the lifetime counted.");
+      add(
+        "CAC / margin per month comes to " + F.months(m.paybackMargin) + ", which is past the cap of " + F.months(result.cap) + ". " +
+          (m.breakEven !== null && m.breakEven > 0
+            ? "That formula ignores churn and expansion. The curve counts both, and with expansion above churn it breaks even sooner: month " + m.breakEven + ", inside the cap."
+            : "So it is not paid back inside the lifetime counted.")
+      );
     add(m.paybackRevenueReason);
     if (m.breakEven === null && m.breakEvenReason && m.breakEvenReason !== m.paybackMarginReason)
       add("Break-even on the curve: " + m.breakEvenReason + " With churn counted, one customer's margin does not add up to CAC in that time.");

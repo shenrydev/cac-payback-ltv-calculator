@@ -481,3 +481,46 @@ for (const [what, input] of ODD) {
     assert.doesNotMatch(all, /NaN|undefined|Infinity|\[object|null/);
   });
 }
+
+// Break-even against gross margin payback when expansion is above churn.
+
+test("with expansion above churn the curve breaks even before the gross margin payback, and the words say so", () => {
+  // 24,000 on 1 customer, 1,000 a month at 100%, no churn, revenue doubling each year.
+  // Payback is 24,000 / 1,000 = 24 months. Month t brings 1,000 x 2^((t - 1) / 12), and
+  // the first 16 of those add up to 1,000 x (2^(16/12) - 1) / (2^(1/12) - 1) = 25,563.
+  const inside = C.compute({ lines: [{ amount: "24000" }], customers: "1", arpa: "1000", margin: "100", churn: "0", expansion: "100", cap: "60" });
+  assert.equal(inside.main.paybackMargin, 24);
+  assert.equal(inside.main.breakEven, 16);
+  assert.equal(Report.verdict(inside, F).indexOf("CAC $24,000. Paid back in 24 months on gross margin."), 0);
+});
+
+test("payback past the cap with a curve that breaks even inside it: the short answer and the note say both", () => {
+  // 30,000 / 1,000 = 30 months, past a cap of 24. The curve reaches 30,000 in month 18:
+  // 1,000 x (2^(18/12) - 1) / (2^(1/12) - 1) = 30,748, and 28,917 the month before.
+  const result = C.compute({ lines: [{ amount: "30000" }], customers: "1", arpa: "1000", margin: "100", churn: "0", expansion: "100", cap: "24" });
+  assert.equal(result.main.paybackMarginPastCap, true);
+  assert.equal(result.main.breakEven, 18);
+  const text = Report.verdict(result, F);
+  assert.ok(text.startsWith("CAC $30,000. Not paid back on gross margin within the cap of 24 months, but the curve, which counts churn and expansion, breaks even in month 18. "), text);
+  const notes = Report.notes(result, F);
+  assert.ok(
+    notes.includes(
+      "CAC / margin per month comes to 30 months, which is past the cap of 24 months. That formula ignores churn and expansion. The curve counts both, and with expansion above churn it breaks even sooner: month 18, inside the cap."
+    ),
+    notes.join(" | ")
+  );
+  assert.ok(notes.every((note) => !/not paid back inside the lifetime counted/.test(note)));
+});
+
+test("payback past the cap with no break-even inside it keeps the plain wording", () => {
+  const result = run({ cap: "6" });
+  assert.equal(result.main.breakEven, null);
+  assert.equal(Report.verdict(result, F), "CAC $600. Not paid back on gross margin within the cap of 6 months. Lifetime value $264.91, 0.4x CAC.");
+  assert.ok(Report.notes(result, F)[0].endsWith("So it is not paid back inside the lifetime counted."));
+});
+
+test("the README does not claim the break-even month is never earlier than payback", () => {
+  const readme = require("node:fs").readFileSync(require("node:path").join(__dirname, "..", "README.md"), "utf8");
+  assert.doesNotMatch(readme, /so it is never earlier\./);
+  assert.match(readme, /With no expansion it is never earlier than the gross margin payback\. With expansion above churn it can be earlier/);
+});
