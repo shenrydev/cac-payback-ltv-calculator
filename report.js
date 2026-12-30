@@ -66,6 +66,7 @@
   }
 
   function breakEvenText(m) {
+    if (m.blocked) return "No figure";
     if (m.breakEven === 0) return "At once";
     if (m.breakEven !== null) return "Month " + m.breakEven;
     return m.breakEvenReason ? (m.marginMonthly !== null && m.marginMonthly <= 0 ? "Never" : "Not reached") : NEEDS_MORE;
@@ -78,6 +79,7 @@
 
   function ltvText(m, result, F) {
     if (m.ltv !== null) return F.money(m.ltv, result.currency);
+    if (m.blocked) return "No figure";
     return m.ltvReason ? "No finite figure" : NEEDS_MORE;
   }
 
@@ -113,7 +115,8 @@
     }
     if (m.ltv !== null) {
       parts.push("Lifetime value " + F.money(m.ltv, result.currency) + (m.ratio !== null ? ", " + F.ratio(m.ratio) + " CAC." : "."));
-    } else if (m.ltvReason) parts.push("No finite lifetime value. " + m.ltvReason);
+    } else if (m.blocked) parts.push("No lifetime value. " + m.ltvReason);
+    else if (m.ltvReason) parts.push("No finite lifetime value. " + m.ltvReason);
     // A problem that was already given as the reason there is no CAC is not said twice.
     if (!result.ready)
       parts = parts.concat(
@@ -174,6 +177,12 @@
     list.push(
       "Lifetime value is margin based: revenue x gross margin, added up over the expected lifetime. The headline figure is " + ltvKindText(result, F) + "."
     );
+    if (result.nrr !== null)
+      list.push(
+        "Net revenue retention is (1 - yearly logo churn) x (1 + yearly expansion): " + F.percent(result.nrr * 100) +
+          " a year here" + (result.expansionFrom === "nrr" ? ", as typed" : "") +
+          ". The only loss it counts is customers who leave. Definitions vary, so check which one a figure from elsewhere uses."
+      );
     return list;
   }
 
@@ -197,6 +206,7 @@
       if (text && list.indexOf(text) === -1) list.push(text);
     }
     add(m.cacReason);
+    if (m.blocked) add(m.ltvReason);
     add(m.paybackMarginReason);
     if (m.paybackMarginPastCap)
       add(
@@ -206,7 +216,7 @@
             : "So it is not paid back inside the lifetime counted.")
       );
     add(m.paybackRevenueReason);
-    if (m.breakEven === null && m.breakEvenReason && m.breakEvenReason !== m.paybackMarginReason)
+    if (m.breakEven === null && m.breakEvenReason && m.breakEvenReason !== m.paybackMarginReason && !m.blocked)
       add("Break-even on the curve: " + m.breakEvenReason + " With churn counted, one customer's margin does not add up to CAC in that time.");
     add(m.lifetimeReason);
     add(m.ltvUncappedReason);
@@ -216,7 +226,7 @@
         "Lifetime value with no discount has no end here. Discounted at " + F.percent(result.discountTyped) +
           " a year, each month counts for less than the one before, so the discounted figure is finite with no cap."
       );
-    if (m.ltvUncappedReason && result.cap !== null)
+    if (m.ltvUncappedReason && result.cap !== null && !m.blocked)
       add("The figures above use the cap of " + F.months(result.cap) + ", so they are finite. They depend on the cap far more than usual. Change it and watch them move.");
     add(m.ratioReason);
     if (m.marginMonthly !== null && m.marginMonthly < 0) add("Gross margin is below zero, so each month of a customer loses money and lifetime value is below zero.");
@@ -262,12 +272,12 @@
       return {
         label: label,
         formula: formula,
-        text: value !== null ? F.money(value, code) : reason ? "No finite figure" : NEEDS_MORE,
+        text: value !== null ? F.money(value, code) : m.blocked ? "No figure" : reason ? "No finite figure" : NEEDS_MORE,
         ratio: value !== null && m.cac !== null && m.cac > 0 ? F.ratio(value / m.cac) : "",
         used: m.ltvKind === kind,
       };
     }
-    var grows = result.growth !== null && result.growth > 0;
+    var grows = result.growth !== null && result.growth !== 0;
     var rows = [
       row(
         "Not capped, not discounted",
@@ -330,12 +340,20 @@
             : "Expected lifetime inside the cap = (1 - (1 - " + churnText + ")^" + result.cap + ") / " + churnText + " = " + F.months(m.lifetimeCapped)
         );
     }
-    if (result.growth !== null && result.expansion > 0)
-      lines.push("Monthly expansion = (1 + " + F.percent(result.expansion) + ")^(1/12) - 1 = " + F.percent(result.growth * 100));
+    if (result.nrr !== null) {
+      var yearly = F.percent(result.churnAnnual * 100);
+      if (result.expansionFrom === "nrr")
+        lines.push("Expansion for a year = " + F.percent(result.nrrTyped) + " / (1 - " + yearly + ") - 1 = " + F.percent(result.expansionUsed));
+      else if (result.expansionFrom === "typed")
+        lines.push("Net revenue retention for a year = (1 - " + yearly + ") x (1 + " + F.percent(result.expansion) + ") = " + F.percent(result.nrr * 100));
+      else lines.push("Net revenue retention for a year = 1 - " + yearly + " = " + F.percent(result.nrr * 100) + ", with no expansion typed");
+    }
+    if (result.growth !== null && result.expansionUsed !== 0)
+      lines.push("Monthly expansion = (1 + " + F.percent(result.expansionUsed) + ")^(1/12) - 1 = " + F.percent(result.growth * 100));
     if (result.discount !== null && result.discountTyped > 0)
       lines.push("Monthly discount rate = (1 + " + F.percent(result.discountTyped) + ")^(1/12) - 1 = " + F.percent(result.discount * 100));
     if (m.marginMonthly !== null && result.churn !== null) {
-      var grows = result.growth !== null && result.growth > 0;
+      var grows = result.growth !== null && result.growth !== 0;
       if (m.ltvUncapped !== null)
         lines.push(
           "LTV, not capped = " + money(m.marginMonthly) + " / " +
@@ -347,6 +365,125 @@
     }
     if (m.ratio !== null) lines.push("LTV to CAC = " + money(m.ltv) + " / " + money(m.cac) + " = " + F.ratio(m.ratio));
     return lines;
+  }
+
+  // Logo churn beside net revenue retention, for a year. Nothing until the
+  // churn is known.
+  function retentionRows(result, F) {
+    if (result.churnAnnual === null) return [];
+    var none = "No figure";
+    var from = result.expansionFrom;
+    var expansion =
+      from === "typed"
+        ? { formula: "As typed", text: F.percent(result.expansion) }
+        : from === "none"
+          ? { formula: "None typed", text: "0%" }
+          : from === "nrr"
+            ? { formula: "net revenue retention / (1 - yearly logo churn) - 1", text: result.expansionUsed === null ? none : F.percent(result.expansionUsed) }
+            : from === "both"
+              ? { formula: "Typed along with net revenue retention, so neither is used", text: none }
+              : { formula: "net revenue retention / (1 - yearly logo churn) - 1", text: none };
+    return [
+      {
+        label: "Logo churn for a year",
+        formula: result.churnUnit === "year" ? "As typed" : "1 - (1 - monthly churn)^12",
+        text: F.percent(result.churnAnnual * 100),
+      },
+      { label: "Logo retention for a year", formula: "1 - yearly logo churn", text: F.percent((1 - result.churnAnnual) * 100) },
+      { label: "Expansion for a year", formula: expansion.formula, text: expansion.text },
+      {
+        label: "Net revenue retention for a year",
+        formula: from === "nrr" || from === "unusable" ? "As typed" : "(1 - yearly logo churn) x (1 + yearly expansion)",
+        text: result.nrr === null ? none : F.percent(result.nrr * 100),
+      },
+    ];
+  }
+
+  // The conversion between expansion and net revenue retention, both ways,
+  // with the numbers typed in.
+  function retentionNote(result, F) {
+    if (result.churnAnnual === null) return "";
+    var from = result.expansionFrom;
+    var yearly = F.percent(result.churnAnnual * 100);
+    if (from === "both") return "Expansion and net revenue retention are both typed. The page takes one or the other, so neither is used until one is cleared.";
+    if (from === "unusable") return "The typed net revenue retention cannot be turned into expansion with this churn, so it is not used. The message under its field says why.";
+    if (from === "none")
+      return "No expansion is typed, so net revenue retention is the same as logo retention: " + F.percent(result.nrr * 100) + " a year.";
+    var nrr = F.percent(result.nrr * 100);
+    var expansion = F.percent(result.expansionUsed);
+    if (from === "typed")
+      return (
+        "Expansion of " + expansion + " a year with logo churn of " + yearly + " a year is net revenue retention of " + nrr + ": (1 - " + yearly + ") x (1 + " +
+        expansion + "). Back the other way: " + nrr + " / (1 - " + yearly + ") - 1 = " + expansion + "."
+      );
+    var text =
+      "Net revenue retention of " + nrr + " a year with logo churn of " + yearly + " a year is expansion of " + expansion + " a year for the customers who stay: " +
+      nrr + " / (1 - " + yearly + ") - 1. Back the other way: (1 - " + yearly + ") x (1 + " + expansion + ") = " + nrr + ".";
+    if (result.expansionUsed < 0) text += " That expansion is below zero: the customers who stay pay less as time goes on.";
+    if (result.sensitivity !== null || result.segments.length > 0)
+      text += " The sensitivity rows and the segments keep that expansion and change only churn, so their own net revenue retention is not the typed one.";
+    return text;
+  }
+
+  var COHORT_HEADERS = ["Cohort start", "Months elapsed", "At start", "Still active", "Left", "Observed monthly churn", "Same rate, yearly"];
+  // The most small cohorts that get a note each. The rest are counted in one line.
+  var SMALL_NOTES = 8;
+
+  // The cohort table as read, one row per cohort and a last row for all of them.
+  function cohortRows(result, F) {
+    var cohorts = result.cohorts;
+    var rows = cohorts.rows.map(function (row) {
+      return {
+        cells: [row.start, F.count(row.months), F.count(row.atStart), F.count(row.active), F.count(row.left), F.percent(row.churn * 100), F.percent(row.annual * 100)],
+        total: false,
+      };
+    });
+    if (cohorts.overall !== null) {
+      var all = cohorts.overall;
+      rows.push({
+        cells: ["All cohorts", "", F.count(all.atStart), F.count(all.active), F.count(all.left), F.percent(all.churn * 100), F.percent(all.annual * 100)],
+        total: true,
+      });
+    }
+    return rows;
+  }
+
+  // How the observed churn is worked out, how it sits beside the typed
+  // churn, and the counts behind any small cohort.
+  function cohortNotes(result, F) {
+    var cohorts = result.cohorts;
+    var list = [];
+    if (cohorts.overall === null) return list;
+    var all = cohorts.overall;
+    list.push(
+      "Each cohort's rate is 1 - (still active / customers at start)^(1 / months elapsed). Months are counted from the cohort's start month to " +
+        cohorts.asOf + ", the month you set. The page never reads today's date."
+    );
+    list.push(
+      "All cohorts together: the one monthly rate that, applied to each cohort for its own months, leaves the same " + F.count(all.active) + " of " +
+        F.count(all.atStart) + " customers still active. That is " + F.percent(all.churn * 100) + " a month, which compounds to " + F.percent(all.annual * 100) +
+        " a year. It treats churn as one steady rate, as the rest of this page does."
+    );
+    if (result.churn !== null)
+      list.push(
+        "Typed logo churn: " + F.percent(result.churn * 100) + " a month (" + F.percent(result.churnAnnual * 100) + " a year). Observed in the cohort table: " +
+          F.percent(all.churn * 100) + " a month (" + F.percent(all.annual * 100) + " a year). The figures on this page use the typed one."
+      );
+    else list.push("No logo churn is typed yet. Observed in the cohort table: " + F.percent(all.churn * 100) + " a month (" + F.percent(all.annual * 100) + " a year).");
+    var small = cohorts.rows.filter(function (row) {
+      return row.small;
+    });
+    small.slice(0, SMALL_NOTES).forEach(function (row) {
+      list.push(
+        "Cohort " + row.start + " is small: " + F.plural(row.atStart, "customer", "customers") + " at start, " + F.count(row.active) + " still active after " +
+          F.months(row.months) + ". One more or one fewer still active would make its rate " + F.percent(row.churnLow * 100) + " or " + F.percent(row.churnHigh * 100) + " a month."
+      );
+    });
+    if (small.length > SMALL_NOTES) list.push(F.plural(small.length - SMALL_NOTES, "more cohort", "more cohorts") + " started with fewer than 20 customers.");
+    cohorts.problems.forEach(function (problem) {
+      list.push("Left out. " + problem);
+    });
+    return list;
   }
 
   // How far the chart and its table run: the cap when there is one, and
@@ -504,8 +641,10 @@
     if (result.margin !== null) add("Gross margin", F.percent(result.margin));
     if (result.churnTyped !== null) add("Logo churn", F.percent(result.churnTyped) + " " + per(result.churnUnit));
     if (result.expansion !== null) add("Expansion", F.percent(result.expansion) + " a year");
+    if (result.nrrTyped !== null) add("Net revenue retention", F.percent(result.nrrTyped) + " a year");
     if (result.discountTyped !== null) add("Discount rate", F.percent(result.discountTyped) + " a year");
     add("Cap on lifetime", result.cap === null ? "None" : F.months(result.cap));
+    if (result.cohorts.overall !== null) add("Cohort table", F.plural(result.cohorts.overall.cohorts, "cohort", "cohorts") + ", counted as of " + result.cohorts.asOf);
     return rows;
   }
 
@@ -540,6 +679,27 @@
     lines = lines.concat(table(["Variant", "How it is counted", "LTV", "LTV to CAC", "Headline"], ltvRows(result, F).map(function (item) {
       return [esc(item.label), esc(item.formula), esc(item.text), item.ratio, item.used ? "Yes" : ""];
     })));
+    var retention = retentionRows(result, F);
+    if (retention.length > 0) {
+      lines.push("", "## Logo churn and net revenue retention", "");
+      lines = lines.concat(table(["Measure", "How it is counted", "Value"], retention.map(function (item) {
+        return [item.label, esc(item.formula), esc(item.text)];
+      })));
+      lines.push("", esc(retentionNote(result, F)));
+    }
+    var cohorts = cohortRows(result, F);
+    if (cohorts.length > 0) {
+      lines.push("", "## Observed churn from the cohort table", "");
+      lines = lines.concat(table(COHORT_HEADERS, cohorts.map(function (item) {
+        return item.cells.map(function (cell) {
+          return esc(cell);
+        });
+      })));
+      lines.push("");
+      cohortNotes(result, F).forEach(function (note) {
+        lines.push("- " + esc(note));
+      });
+    }
     var steps = worked(result, F);
     if (steps.length > 0) {
       lines.push("", "## The arithmetic", "");
@@ -602,6 +762,7 @@
     add("Input", "Gross margin", round(result.margin, 4), "percent");
     add("Input", "Logo churn", round(result.churnTyped, 4), "percent " + per(result.churnUnit));
     add("Input", "Expansion", round(result.expansion, 4), "percent a year");
+    add("Input", "Net revenue retention", round(result.nrrTyped, 4), "percent a year", result.expansionFrom === "both" || result.expansionFrom === "unusable" ? "Not used" : "");
     add("Input", "Discount rate", round(result.discountTyped, 4), "percent a year");
     add("Input", "Cap on lifetime", round(result.cap, 0), "months", result.cap === null ? "No cap" : "");
 
@@ -613,6 +774,21 @@
     add("Result", "From the spend to payback", round(result.paybackFromSpend, 2), "months");
     add("Result", "Monthly churn", round(result.churn === null ? null : result.churn * 100, 4), "percent a month");
     add("Result", "Yearly churn", round(result.churnAnnual === null ? null : result.churnAnnual * 100, 4), "percent a year");
+    add("Result", "Logo retention for a year", round(result.churnAnnual === null ? null : (1 - result.churnAnnual) * 100, 4), "percent a year");
+    add(
+      "Result",
+      "Expansion for a year, as used",
+      round(result.expansionFrom === "none" && result.churnAnnual !== null ? 0 : result.expansionUsed, 4),
+      "percent a year",
+      result.expansionFrom === "nrr" ? "From net revenue retention / (1 - yearly logo churn) - 1" : result.expansionFrom === "both" ? "Typed along with net revenue retention, so neither is used" : ""
+    );
+    add(
+      "Result",
+      "Net revenue retention for a year",
+      round(result.nrr === null ? null : result.nrr * 100, 4),
+      "percent a year",
+      result.expansionFrom === "nrr" ? "As typed" : result.nrr === null ? "" : "(1 - yearly logo churn) x (1 + yearly expansion)"
+    );
     add("Result", "Expected lifetime, not capped", round(m.lifetimeUncapped, 2), "months", m.lifetimeUncapped === null ? m.lifetimeReason || (result.churn === 0 ? "Churn is zero, so there is no end" : "") : "");
     add("Result", "Expected lifetime, capped", round(m.lifetimeCapped, 2), "months");
     add("Result", "LTV, not capped and not discounted", round(m.ltvUncapped, 2), result.currency, m.ltvUncappedReason);
@@ -649,6 +825,15 @@
         ]);
       });
     }
+    if (result.cohorts.overall !== null) {
+      rows.push([]);
+      rows.push(["Cohort start", "Months elapsed", "Customers at start", "Still active", "Left", "Observed monthly churn percent", "Observed yearly churn percent", "Note"]);
+      result.cohorts.rows.forEach(function (item) {
+        rows.push([item.start, item.months, item.atStart, item.active, item.left, round(item.churn * 100, 4), round(item.annual * 100, 4), item.small ? "Started with fewer than 20 customers" : ""]);
+      });
+      var all = result.cohorts.overall;
+      rows.push(["All cohorts", "", all.atStart, all.active, all.left, round(all.churn * 100, 4), round(all.annual * 100, 4), "Counted as of " + result.cohorts.asOf]);
+    }
     if (m.curve !== null) {
       rows.push([]);
       rows.push(["Month", "Added up margin from one customer", "CAC", "Note"]);
@@ -672,6 +857,7 @@
     SEGMENT_HEADERS: SEGMENT_HEADERS,
     SENSITIVITY_HEADERS: SENSITIVITY_HEADERS,
     CURVE_HEADERS: CURVE_HEADERS,
+    COHORT_HEADERS: COHORT_HEADERS,
     escapeMarkdown: escapeMarkdown,
     verdict: verdict,
     definitions: definitions,
@@ -680,6 +866,10 @@
     paybackRows: paybackRows,
     ltvRows: ltvRows,
     worked: worked,
+    retentionRows: retentionRows,
+    retentionNote: retentionNote,
+    cohortRows: cohortRows,
+    cohortNotes: cohortNotes,
     shownMonths: shownMonths,
     chartData: chartData,
     curveRows: curveRows,

@@ -161,3 +161,44 @@ test("the largest inputs still write a file with no odd cells", () => {
   Csv.serialize(rows).split("\r\n").forEach((line) => assert.doesNotMatch(line, /\de[+-]?\d/i, line.slice(0, 80)));
   assert.match(Csv.serialize(rows), /Result,"?LTV, headline"?,\d{60,},USD/);
 });
+
+// Net revenue retention and the cohort table in the download.
+
+test("the download holds net revenue retention, the expansion used and where each came from", () => {
+  const rows = rowsFor(Sample.EXAMPLE);
+  assert.deepEqual(find(rows, "Input", "Net revenue retention").slice(2, 5), ["", "percent a year", ""]);
+  assert.deepEqual(find(rows, "Result", "Logo retention for a year").slice(2, 4), [76, "percent a year"]);
+  assert.deepEqual(find(rows, "Result", "Expansion for a year, as used").slice(2, 5), [5, "percent a year", ""]);
+  assert.deepEqual(find(rows, "Result", "Net revenue retention for a year").slice(2, 5), [79.8, "percent a year", "(1 - yearly logo churn) x (1 + yearly expansion)"]);
+  const typed = rowsFor({ lines: [{ amount: "600" }], customers: "1", arpa: "100", margin: "50", churn: "20", churnUnit: "year", nrr: "110", cap: "" });
+  assert.deepEqual(find(typed, "Input", "Net revenue retention").slice(2, 5), [110, "percent a year", ""]);
+  assert.deepEqual(find(typed, "Result", "Expansion for a year, as used").slice(2, 5), [37.5, "percent a year", "From net revenue retention / (1 - yearly logo churn) - 1"]);
+  assert.deepEqual(find(typed, "Result", "Net revenue retention for a year").slice(2, 5), [110, "percent a year", "As typed"]);
+  const both = rowsFor({ lines: [{ amount: "600" }], customers: "1", arpa: "100", margin: "50", churn: "20", churnUnit: "year", nrr: "110", expansion: "5", cap: "" });
+  assert.deepEqual(find(both, "Input", "Net revenue retention").slice(2, 5), [110, "percent a year", "Not used"]);
+  assert.equal(find(both, "Result", "Net revenue retention for a year")[2], "");
+  assert.equal(find(both, "Result", "LTV, headline")[2], "");
+  assert.match(find(both, "Result", "LTV, not capped and not discounted")[4], /^Expansion and net revenue retention are both typed/);
+});
+
+test("the download holds the cohort table as plain numbers, with the row for all cohorts and the as of month", () => {
+  const rows = rowsFor(Sample.EXAMPLE);
+  const at = rows.findIndex((row) => row[0] === "Cohort start");
+  assert.ok(at > 0);
+  assert.deepEqual(rows[at].slice(0, 8), ["Cohort start", "Months elapsed", "Customers at start", "Still active", "Left", "Observed monthly churn percent", "Observed yearly churn percent", "Note"]);
+  assert.deepEqual(rows[at + 1].slice(0, 8), ["2025-07", 11, 40, 30, 10, 2.5814, 26.936, ""]);
+  assert.deepEqual(rows[at + 5].slice(0, 8), ["2026-03", 3, 15, 14, 1, 2.2735, 24.1165, "Started with fewer than 20 customers"]);
+  assert.deepEqual(rows[at + 7].slice(0, 8), ["All cohorts", "", 233, 203, 30, 2.2954, 24.3203, "Counted as of 2026-06"]);
+  const text = Csv.serialize(rows);
+  assert.match(text, /\r\n2026-05,1,48,47,1,2\.0833,22\.3253,,,,\r\n/);
+  // With no table there is no such section.
+  assert.equal(rowsFor({ lines: [{ amount: "600" }], customers: "1" }).some((row) => row[0] === "Cohort start"), false);
+});
+
+test("hostile text pasted as a cohort table never reaches the file", () => {
+  const rows = rowsFor({ lines: [{ amount: "600" }], customers: "1", arpa: "100", margin: "50", churn: "5", cohorts: "=cmd|' /C calc'!A0, 1, 1\n@SUM(1), 2, 2\n+1, 3, 3\n2026-01, 10, 9", asOf: "2026-06" });
+  const text = Csv.serialize(rows);
+  assert.doesNotMatch(text, /cmd|SUM|calc/);
+  text.split("\r\n").forEach((line) => assert.doesNotMatch(line, /^[=+@-]|,[=+@]/, line));
+  assert.ok(text.includes("\r\n2026-01,5,10,9,1,"));
+});

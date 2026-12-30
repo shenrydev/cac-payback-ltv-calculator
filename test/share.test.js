@@ -6,10 +6,12 @@ const Share = require("../share.js");
 const C = require("../ltv.js");
 const Sample = require("../sample.js");
 
-const EXAMPLE_LINK =
+// The example as a link made before net revenue retention and the cohort table existed.
+const OLD_LINK =
   "v=1&sp=Paid%20media:180000:1,Sales%20team%20pay:240000:1,Marketing%20team%20pay:96000:1,Tools%20and%20software:24000:1,Brand%20and%20events:60000:0" +
   "&cur=USD&n=120&lag=2&ar=500&gm=80&ch=24&ex=5&dr=10&cap=60&cs=4&ms=5&au=m&cu=y" +
   "&sg=Self%20serve:90000:60:200:36,Sales%20led:330000:45:900:15,Partner:120000:15:700:20";
+const EXAMPLE_LINK = OLD_LINK + "&co=2025-07:40:30,2025-09:36:29,2025-11:44:38,2026-01:50:45,2026-03:15:14,2026-05:48:47&ao=2026-06";
 
 const base = (changes) => Object.assign(C.emptyState(), { lines: [{ name: "All", amount: "600", included: true }] }, changes || {});
 
@@ -24,6 +26,41 @@ test("the example comes back from its link exactly as it went in", () => {
 
 test("the link of the example gives the same figures as the example", () => {
   assert.deepEqual(C.compute(Share.decode(EXAMPLE_LINK)), C.compute(Sample.EXAMPLE));
+});
+
+// Links made before net revenue retention and the cohort table existed.
+
+test("a link made before the new inputs existed still opens, with the new inputs empty", () => {
+  const before = Object.assign({}, Sample.EXAMPLE, { cohorts: "", asOf: "" });
+  assert.deepEqual(Share.decode(OLD_LINK), C.normalize(before));
+  assert.equal(Share.decode(OLD_LINK).nrr, "");
+  assert.equal(Share.decode(OLD_LINK).cohorts, "");
+  assert.equal(Share.decode(OLD_LINK).asOf, "");
+});
+
+test("a link made before the new inputs existed gives the same figures as it always did", () => {
+  const old = C.compute(Share.decode(OLD_LINK));
+  const now = C.compute(Sample.EXAMPLE);
+  assert.deepEqual(old.main, now.main);
+  assert.deepEqual(old.sensitivity, now.sensitivity);
+  assert.deepEqual(old.segments, now.segments);
+  // The figures themselves, pinned, so a change to the math cannot hide behind both sides moving.
+  assert.equal(old.main.cac, 4500);
+  assert.equal(old.main.paybackMargin, 11.25);
+  assert.equal(old.main.breakEven, 13);
+  assert.equal(Math.round(old.main.ltv * 100) / 100, 12110.8);
+  assert.equal(Math.round(old.main.ltvUncapped * 100) / 100, 21472.82);
+  assert.equal(Math.round(old.main.ltvCapped * 100) / 100, 14524.12);
+  assert.equal(old.expansionFrom, "typed");
+  assert.equal(old.growth, C.monthlyGrowth(0.05));
+  assert.equal(old.cohorts.typed, false);
+  assert.equal(old.cohorts.overall, null);
+});
+
+test("inputs with no net revenue retention and no cohort table make the same link as before", () => {
+  const before = Object.assign({}, Sample.EXAMPLE, { cohorts: "", asOf: "" });
+  assert.equal(Share.encode(C.normalize(before)), OLD_LINK);
+  assert.doesNotMatch(Share.encode(C.emptyState()), /nr=|co=|ao=/);
 });
 
 test("empty inputs make a short link that opens as empty inputs with the starting cap", () => {
@@ -233,4 +270,156 @@ test("the share file and the math agree on the limits", () => {
   assert.equal(Share.decode("v=1&sp=A:1:1&n=" + C.MAX_CUSTOMERS).customers, String(C.MAX_CUSTOMERS));
   assert.equal(Share.decode("v=1&sp=A:1:1&ex=" + C.MAX_RATE).expansion, String(C.MAX_RATE));
   assert.equal(Share.decode("v=1&sp=A:1:1&gm=" + C.MIN_MARGIN).margin, String(C.MIN_MARGIN));
+});
+
+// Net revenue retention and the cohort table in a link.
+
+test("net revenue retention travels in the link under its own key", () => {
+  const link = Share.encode(base({ nrr: "110", churn: "20", churnUnit: "year" }));
+  assert.match(link, /&nr=110&/);
+  assert.doesNotMatch(link, /ex=/);
+  assert.equal(Share.decode(link).nrr, "110");
+  assert.equal(Share.decode(link).expansion, "");
+});
+
+test("a link can hold both expansion and net revenue retention, and the page then refuses the pair in plain words", () => {
+  const link = Share.encode(base({ expansion: "5", nrr: "110", customers: "1", arpa: "100", margin: "50", churn: "5" }));
+  const state = Share.decode(link);
+  assert.equal(state.expansion, "5");
+  assert.equal(state.nrr, "110");
+  assert.equal(C.compute(state).main.blocked, true);
+});
+
+test("a net revenue retention outside its range makes the whole link void", () => {
+  for (const value of ["1100.5", "-1", "abc", "", "1e2", "110%"]) {
+    assert.equal(Share.decode("v=1&sp=A:1:1&nr=" + value), null, value);
+  }
+  assert.equal(Share.decode("v=1&sp=A:1:1&nr=1100").nrr, "1100");
+  assert.equal(Share.decode("v=1&sp=A:1:1&nr=0").nrr, "0");
+});
+
+test("the cohort table comes back from a link as the same rows, written out afresh", () => {
+  const state = base({ cohorts: "Start\tAt start\tActive\n2026-01\t50\t45\n2026-02-01; 0030; 30\n\n2026-03 15 14", asOf: "2026-06-30" });
+  const link = Share.encode(state);
+  assert.match(link, /&co=2026-01:50:45,2026-02:30:30,2026-03:15:14&ao=2026-06$/);
+  const back = Share.decode(link);
+  assert.equal(back.cohorts, "2026-01, 50, 45\n2026-02, 30, 30\n2026-03, 15, 14");
+  assert.equal(back.asOf, "2026-06");
+  assert.deepEqual(C.compute(back).cohorts.rows, C.compute(state).cohorts.rows.map((row, index) => Object.assign({}, row, { line: index + 1 })));
+  assert.deepEqual(C.compute(back).cohorts.overall, C.compute(state).cohorts.overall);
+});
+
+test("the link and the math read the same rows out of a pasted table", () => {
+  const tables = [
+    Sample.EXAMPLE.cohorts,
+    "2026-01, 50, 51\n2026-02, 0, 0\n2026-03, 20, 18\nnot a row\n2026-04,7,7",
+    "Month, A, B\n2025-12 100 99\n2026-01\t5\t5\n2026-13, 1, 1\n2026-01, 1,200, 900",
+    "2026-01, 5.5, 5\n2026-01, 12345678901, 1\n 2026-05 ; 9 ; 0 ",
+    Array.from({ length: 130 }, (_, index) => "20" + (10 + (index % 80)) + "-01, 1000, " + index).join("\n"),
+    "<script>alert(1)</script>, 1, 1\n2026-01, 10, 9",
+  ];
+  tables.forEach((text) => {
+    const read = C.readCohorts(C.normalize({ cohorts: text }).cohorts, "2199-01");
+    const link = Share.encode(base({ cohorts: text, asOf: "2199-01" }));
+    const sent = link.includes("&co=") ? link.split("&co=")[1].split("&")[0].split(",") : [];
+    assert.deepEqual(sent, read.rows.map((row) => row.start + ":" + row.atStart + ":" + row.active), text.slice(0, 30));
+  });
+});
+
+test("pasted text is never copied into the link: only rows that are a month and two whole numbers get in", () => {
+  const link = Share.encode(base({ cohorts: "<script>alert(1)</script>, 1, 1\n=cmd|x, 2, 2\n2026-01, 10, 9\njavascript:alert(1)", asOf: "<img src=x>" }));
+  assert.match(link, /&co=2026-01:10:9$/);
+  assert.doesNotMatch(link, /script|alert|cmd|img|ao=/i);
+  // With no usable row there is no key at all.
+  assert.doesNotMatch(Share.encode(base({ cohorts: "hello\nworld", asOf: "" })), /co=|ao=/);
+});
+
+test("an as of month travels alone, and a table travels without one", () => {
+  assert.match(Share.encode(base({ asOf: "2026-06" })), /&ao=2026-06$/);
+  assert.equal(Share.decode("v=1&sp=A:1:1&ao=2026-06").asOf, "2026-06");
+  const alone = Share.decode("v=1&sp=A:1:1&co=2026-01:10:9");
+  assert.equal(alone.cohorts, "2026-01, 10, 9");
+  assert.equal(alone.asOf, "");
+});
+
+for (const [name, fragment] of [
+  ["markup as a cohort", "v=1&sp=A:1:1&co=<script>alert(1)</script>:1:1"],
+  ["a month that does not exist", "v=1&sp=A:1:1&co=2026-13:10:9"],
+  ["a month with a day", "v=1&sp=A:1:1&co=2026-01-01:10:9"],
+  ["more active than at start", "v=1&sp=A:1:1&co=2026-01:10:11"],
+  ["nobody at start", "v=1&sp=A:1:1&co=2026-01:0:0"],
+  ["a count with a decimal", "v=1&sp=A:1:1&co=2026-01:10.5:9"],
+  ["a count that is too long", "v=1&sp=A:1:1&co=2026-01:12345678901:9"],
+  ["a count above the most customers", "v=1&sp=A:1:1&co=2026-01:2000000000:9"],
+  ["a negative count", "v=1&sp=A:1:1&co=2026-01:10:-1"],
+  ["a row with four parts", "v=1&sp=A:1:1&co=2026-01:10:9:8"],
+  ["a row with two parts", "v=1&sp=A:1:1&co=2026-01:10"],
+  ["an empty table", "v=1&sp=A:1:1&co="],
+  ["an empty row", "v=1&sp=A:1:1&co=2026-01:10:9,"],
+  ["one row too many", "v=1&sp=A:1:1&co=" + Array(121).fill("2026-01:10:9").join(",")],
+  ["an encoded name as a cohort", "v=1&sp=A:1:1&co=%3Cb%3E:1:1"],
+  ["an as of month that is words", "v=1&sp=A:1:1&ao=today"],
+  ["an as of month with a day", "v=1&sp=A:1:1&ao=2026-06-01"],
+  ["an as of month that is markup", "v=1&sp=A:1:1&ao=<b>"],
+  ["an empty as of month", "v=1&sp=A:1:1&ao="],
+  ["the cohort key twice", "v=1&sp=A:1:1&co=2026-01:10:9&co=2026-02:10:9"],
+]) {
+  test(`a link with ${name} is ignored whole`, () => {
+    assert.equal(Share.decode(fragment), null);
+    assert.equal(Share.decode("#" + fragment), null);
+  });
+}
+
+test("the most cohort rows there can be are read, and come back as that many lines", () => {
+  const state = Share.decode("v=1&sp=A:1:1&co=" + Array(120).fill("2026-01:10:9").join(","));
+  assert.equal(state.cohorts.split("\n").length, 120);
+  assert.equal(Share.MAX_COHORTS, C.MAX_COHORTS);
+});
+
+test("when the cohort table would make the link too long, the link leaves it out and still opens", () => {
+  // Forty characters that each take nine characters once encoded, in every name there is.
+  const name = "\u5e7f".repeat(40);
+  const lines = Array.from({ length: 8 }, () => ({ name, amount: "999999999999.999999", included: true }));
+  const segments = Array.from({ length: 6 }, () => ({ name, spend: "999999999999.999999", customers: "999999999.999999", arpa: "999999999999.999999", churn: "99.999999" }));
+  const table = Array.from({ length: 120 }, (_, index) => "20" + String(10 + Math.floor(index / 12)) + "-" + String(101 + (index % 12)).slice(1) + ", 1000000000, 999999999").join("\n");
+  const state = base({ lines, segments, customers: "999999999.999999", arpa: "999999999999.999999", margin: "-99.999999", churn: "99.999999", cohorts: table, asOf: "2099-01" });
+  assert.equal(Share.leavesOutCohorts(state), true);
+  const link = Share.encode(state);
+  assert.doesNotMatch(link, /co=|ao=/);
+  assert.ok(("#" + link).length <= Share.MAX_LENGTH);
+  const back = Share.decode("#" + link);
+  assert.notEqual(back, null, "the page accepts the link it made");
+  assert.equal(back.cohorts, "");
+  assert.equal(back.segments[5].name, name);
+  // The same table with short names fits, and travels.
+  const small = base({ cohorts: table, asOf: "2099-01" });
+  assert.equal(Share.leavesOutCohorts(small), false);
+  assert.equal(Share.decode("#" + Share.encode(small)).cohorts.split("\n").length, 120);
+  // With no table there is nothing to leave out.
+  assert.equal(Share.leavesOutCohorts(base({ lines, segments })), false);
+  assert.equal(Share.leavesOutCohorts(null), false);
+});
+
+test("every link the page can make is one the page accepts, with the table in or out", () => {
+  const name = "\u5e7f".repeat(40);
+  let inside = 0;
+  let outside = 0;
+  for (let rows = 0; rows <= 120; rows += 4) {
+    for (const count of [1, 4, 8]) {
+      const lines = Array.from({ length: count }, () => ({ name, amount: "999999999999.999999", included: true }));
+      const segments = Array.from({ length: 6 }, () => ({ name, spend: "999999999999.999999", customers: "999999999.999999", arpa: "999999999999.999999", churn: "99.999999" }));
+      const table = Array.from({ length: rows }, (_, index) => "20" + String(10 + Math.floor(index / 12)) + "-" + String(101 + (index % 12)).slice(1) + ", 1000000000, 999999999").join("\n");
+      const state = base({ lines, segments, cohorts: table, asOf: "2099-01", nrr: "1099.999999", expansion: "999.999999" });
+      if (rows > 0 && Share.leavesOutCohorts(state)) outside++;
+      else if (rows > 0) inside++;
+      const link = "#" + Share.encode(state);
+      assert.ok(link.length <= Share.MAX_LENGTH, `${rows} rows, ${count} lines: ${link.length}`);
+      const back = Share.decode(link);
+      assert.notEqual(back, null, `${rows} rows, ${count} lines`);
+      assert.equal(back.cohorts === "", rows === 0 || Share.leavesOutCohorts(state));
+      if (back.cohorts !== "") assert.equal(back.cohorts.split("\n").length, rows);
+    }
+  }
+  // Both cases happen: the table travels when it fits and is left out when it does not.
+  assert.ok(inside > 20 && outside > 5, `${inside} in, ${outside} out`);
 });

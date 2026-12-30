@@ -18,6 +18,15 @@
   var MAX_MONTHS = 600;
   var MAX_LAG = 120;
   var MAX_RATE = 1000;
+  // Net revenue retention is logo retention x (1 + expansion), so with
+  // expansion up to 1,000 percent it can be up to 1,100 percent.
+  var MAX_NRR = 1100;
+  // The cohort table: the most rows it takes, the most text it reads, and
+  // the size under which a cohort gets a note with its counts. The last is a
+  // round number picked for this page. It is not a statistical test.
+  var MAX_COHORTS = 120;
+  var MAX_COHORT_TEXT = 6000;
+  var SMALL_COHORT = 20;
   var MIN_MARGIN = -100;
   var MAX_LINES = 8;
   var MAX_SEGMENTS = 6;
@@ -99,12 +108,23 @@
       churn: "",
       churnUnit: "month",
       expansion: "",
+      nrr: "",
       discount: "",
       cap: DEFAULT_CAP,
       churnStep: "",
       marginStep: "",
       segments: [],
+      cohorts: "",
+      asOf: "",
     };
+  }
+
+  // Pasted text of several lines: line breaks made alike, other control
+  // characters dropped, and cut to a fixed length.
+  function cleanBlock(value, limit) {
+    var text = typeof value === "string" ? value : "";
+    text = text.replace(/\r\n?|[\u0085\u2028\u2029]/g, "\n").replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "");
+    return text.length > limit ? text.slice(0, limit) : text;
   }
 
   // Makes any object into a well formed set of inputs: every value a short
@@ -113,10 +133,11 @@
     var source = input && typeof input === "object" ? input : {};
     var state = emptyState();
     if (CURRENCIES.indexOf(source.currency) !== -1) state.currency = source.currency;
-    ["customers", "lag", "arpa", "margin", "churn", "expansion", "discount", "churnStep", "marginStep"].forEach(function (key) {
+    ["customers", "lag", "arpa", "margin", "churn", "expansion", "nrr", "discount", "churnStep", "marginStep", "asOf"].forEach(function (key) {
       state[key] = cleanText(source[key], MAX_TEXT);
     });
     state.cap = source.cap === undefined ? DEFAULT_CAP : cleanText(source.cap, MAX_TEXT);
+    state.cohorts = cleanBlock(source.cohorts, MAX_COHORT_TEXT);
     state.arpaUnit = unit(source.arpaUnit);
     state.churnUnit = unit(source.churnUnit);
     if (Array.isArray(source.lines) && source.lines.length > 0) {
@@ -168,6 +189,8 @@
     "Expansion is as large as churn or larger, so lifetime value grows without bound. Set a cap on lifetime to get a figure.";
   var UNBOUNDED_DISCOUNT =
     "Expansion is as large as churn and the discount rate together, or larger, so lifetime value grows without bound even when discounted. Set a cap on lifetime to get a figure.";
+  var EITHER =
+    "Expansion and net revenue retention are both typed. They are two ways to give the same number, so the page takes one or the other. Clear one of them to get lifetime value and the curve.";
   var ZERO_CAC = "CAC is zero, so there is no ratio.";
 
   // Every figure for one set of numbers. Any of them may be null, which
@@ -177,6 +200,8 @@
   //   margin                     gross margin, in percent
   //   churn, growth, discount    monthly rates as fractions (discount may be null)
   //   cap                        whole months, or null for no cap
+  //   blocked                    "" or the reason lifetime value and the curve
+  //                              are not worked out at all
   // A figure that cannot be worked out is null and comes with a reason, which
   // is "" when a number is simply missing.
   function metrics(p) {
@@ -208,6 +233,7 @@
       breakEvenReason: "",
       horizon: p.cap === null ? MAX_MONTHS : p.cap,
       curve: null,
+      blocked: false,
     };
     var growth = p.growth === null ? 0 : p.growth;
 
@@ -237,7 +263,15 @@
       if (out.lifetime === null) out.lifetimeReason = UNBOUNDED_CHURN;
     }
 
-    if (out.marginMonthly !== null && p.churn !== null) {
+    if (out.marginMonthly !== null && p.churn !== null && p.blocked) {
+      // Expansion was given two ways at once. Nothing that needs it is shown.
+      out.blocked = true;
+      out.ltvKind = p.discount !== null ? "discounted" : p.cap !== null ? "capped" : "uncapped";
+      out.ltvReason = p.blocked;
+      out.ltvUncappedReason = p.blocked;
+      if (p.discount !== null) out.ltvDiscountedReason = p.blocked;
+      if (out.cac !== null) out.breakEvenReason = p.blocked;
+    } else if (out.marginMonthly !== null && p.churn !== null) {
       // What one month's expected margin is, as a share of the month before.
       var keep = (1 - p.churn) * (1 + growth);
       var bounded = keep < 1;
@@ -338,6 +372,135 @@
     };
   }
 
+  // A month written as YYYY-MM, or as a date that starts that way. Returns
+  // the month as a count of months, or null.
+  var MONTH = /^(\d{4})-(0[1-9]|1[0-2])(-\d{2})?$/;
+  function monthIndex(text) {
+    var found = MONTH.exec(text);
+    return found ? Number(found[1]) * 12 + Number(found[2]) - 1 : null;
+  }
+
+  // The monthly rate that takes `atStart` customers down to `active` in
+  // `months` months: 1 - (active / atStart)^(1 / months).
+  function observedChurn(atStart, active, months) {
+    return 1 - Math.pow(active / atStart, 1 / months);
+  }
+
+  // The one monthly rate that, applied to every cohort for its own months,
+  // leaves the same total still active. Found by halving the range 0 to 1,
+  // because what is left only ever falls as the rate rises.
+  function pooledChurn(rows) {
+    var active = 0;
+    var atStart = 0;
+    rows.forEach(function (row) {
+      active += row.active;
+      atStart += row.atStart;
+    });
+    if (active >= atStart) return 0;
+    if (active === 0) return 1;
+    var low = 0;
+    var high = 1;
+    for (var i = 0; i < 200; i++) {
+      var middle = (low + high) / 2;
+      var left = 0;
+      for (var r = 0; r < rows.length; r++) left += rows[r].atStart * Math.pow(1 - middle, rows[r].months);
+      if (left > active) low = middle;
+      else high = middle;
+    }
+    return (low + high) / 2;
+  }
+
+  // The cohort table. Each line is: start month, customers at start,
+  // customers still active. `asOfText` is the month the counts are as of.
+  // The text is only ever read here, cell by cell, against fixed patterns.
+  // No part of it is put into a message.
+  function readCohorts(text, asOfText) {
+    var out = { typed: false, rows: [], problems: [], extra: 0, asOf: null, asOfError: "", overall: null };
+    var asOfTyped = asOfText.trim();
+    var asOf = asOfTyped === "" ? null : monthIndex(asOfTyped);
+    if (asOfTyped !== "" && asOf === null) out.asOfError = "Use a month written as YYYY-MM, such as 2026-06.";
+    if (asOf !== null) out.asOf = asOfTyped.slice(0, 7);
+
+    var read = [];
+    var seen = 0;
+    text.split("\n").forEach(function (line, index) {
+      var trimmed = line.trim();
+      if (trimmed === "") return;
+      var cells = trimmed.split(/\s*[,;\t]\s*|\s+/);
+      // A first line with no digit in its first cell is a heading.
+      if (seen === 0 && !/\d/.test(cells[0])) {
+        seen = -1;
+        return;
+      }
+      if (seen === -1) seen = 0;
+      seen++;
+      if (seen > MAX_COHORTS) {
+        out.extra++;
+        return;
+      }
+      var at = "Line " + (index + 1) + ": ";
+      var month = cells.length === 3 ? monthIndex(cells[0]) : null;
+      if (month === null || !/^\d{1,10}$/.test(cells[1]) || !/^\d{1,10}$/.test(cells[2])) {
+        out.problems.push(at + "cannot be read. Use a month as YYYY-MM, then two whole numbers with no commas inside them.");
+        return;
+      }
+      var atStart = Number(cells[1]);
+      var active = Number(cells[2]);
+      if (atStart < 1 || atStart > MAX_CUSTOMERS) out.problems.push(at + "customers at start must be from 1 to 1,000,000,000.");
+      else if (active > atStart) out.problems.push(at + "more customers are still active than there were at the start.");
+      else read.push({ line: index + 1, start: cells[0].slice(0, 7), month: month, atStart: atStart, active: active });
+    });
+    out.typed = read.length > 0 || out.problems.length > 0 || out.extra > 0;
+    if (out.extra > 0)
+      out.problems.push("Only the first " + MAX_COHORTS + " rows are used. " + out.extra + (out.extra === 1 ? " more row was" : " more rows were") + " left out.");
+    if (read.length > 0 && asOf === null && out.asOfError === "")
+      out.asOfError = "Type the month the counts are as of, written as YYYY-MM. The page never reads today's date.";
+    if (asOf === null) return out;
+
+    read.forEach(function (row) {
+      var months = asOf - row.month;
+      if (months < 0) out.problems.push("Line " + row.line + ": the cohort starts after the as of month.");
+      else if (months === 0) out.problems.push("Line " + row.line + ": the cohort starts in the as of month, so no time has passed.");
+      else {
+        var churn = observedChurn(row.atStart, row.active, months);
+        out.rows.push({
+          line: row.line,
+          start: row.start,
+          months: months,
+          atStart: row.atStart,
+          active: row.active,
+          left: row.atStart - row.active,
+          churn: churn,
+          annual: annualChurn(churn),
+          small: row.atStart < SMALL_COHORT,
+          // The rate with one more and with one fewer customer still active.
+          churnLow: observedChurn(row.atStart, Math.min(row.atStart, row.active + 1), months),
+          churnHigh: observedChurn(row.atStart, Math.max(0, row.active - 1), months),
+        });
+      }
+    });
+    if (out.rows.length > 0) {
+      var pooled = pooledChurn(out.rows);
+      var atStart = 0;
+      var active = 0;
+      out.rows.forEach(function (row) {
+        atStart += row.atStart;
+        active += row.active;
+      });
+      out.overall = {
+        cohorts: out.rows.length,
+        atStart: atStart,
+        active: active,
+        left: atStart - active,
+        churn: pooled,
+        annual: annualChurn(pooled),
+        // The figure the page puts in the churn field when asked: percent a month.
+        percent: String(Math.round(pooled * 1e6) / 1e4),
+      };
+    }
+    return out;
+  }
+
   function compute(input) {
     var state = normalize(input);
     var errors = {};
@@ -354,6 +517,7 @@
     var margin = field("margin", MIN_MARGIN, 100, "Use a percent from -100 to 100.");
     var churnTyped = field("churn", 0, 100, PERCENT_ERROR);
     var expansion = field("expansion", 0, MAX_RATE, "Use a percent from 0 to 1,000.");
+    var nrrTyped = field("nrr", 0, MAX_NRR, "Use a percent from 0 to 1,100.");
     var discountTyped = field("discount", 0, MAX_RATE, "Use a percent from 0 to 1,000.");
     var cap = field("cap", 1, MAX_MONTHS, "Use a whole number of months from 1 to " + MAX_MONTHS + ".");
     if (cap !== null && Math.floor(cap) !== cap) {
@@ -381,7 +545,48 @@
     }
     var arpa = toMonthlyArpa(arpaTyped);
     var churn = toMonthlyChurn(churnTyped);
-    var growth = expansion === null ? null : monthlyGrowth(expansion / 100);
+    // Churn for a year: as typed, or the monthly figure compounded.
+    var churnAnnual = churn === null ? null : yearlyChurn ? churnTyped / 100 : annualChurn(churn);
+
+    // Expansion can be typed, or worked out from a typed net revenue
+    // retention: NRR = (1 - yearly churn) x (1 + yearly expansion). It is one
+    // or the other. `expansionUsed` is percent a year and may be below zero.
+    var expansionUsed = expansion;
+    var expansionFrom = expansion === null ? "none" : "typed";
+    var blocked = "";
+    if (expansion !== null && nrrTyped !== null) {
+      expansionUsed = null;
+      expansionFrom = "both";
+      blocked = EITHER;
+      errors.expansion = "Net revenue retention is typed too. Clear one of the two.";
+      errors.nrr = "Expansion is typed too. Clear one of the two.";
+    } else if (nrrTyped !== null) {
+      expansionFrom = "nrr";
+      if (churnAnnual !== null) {
+        if (churnAnnual >= 1) {
+          expansionFrom = "unusable";
+          errors.nrr = "At 100% churn nobody stays, so this says nothing about expansion. It is not used.";
+        } else {
+          var implied = (nrrTyped / 100 / (1 - churnAnnual) - 1) * 100;
+          // Keeps a figure such as 110 / 0.8 from leaving a long tail of digits.
+          implied = Math.max(-100, Math.round(implied * 1e9) / 1e9);
+          if (implied > MAX_RATE) {
+            expansionFrom = "unusable";
+            errors.nrr = "With this churn, that means expansion above 1,000% a year, which is more than this tool takes. It is not used.";
+          } else expansionUsed = implied;
+        }
+      }
+    }
+    var growth = expansionUsed === null ? null : monthlyGrowth(expansionUsed / 100);
+    // Net revenue retention for a year, as a fraction.
+    var nrr = null;
+    if (churnAnnual !== null && expansionFrom !== "both" && expansionFrom !== "unusable")
+      nrr = expansionFrom === "nrr" ? nrrTyped / 100 : (1 - churnAnnual) * (1 + (expansionUsed === null ? 0 : expansionUsed) / 100);
+
+    var cohorts = readCohorts(state.cohorts, state.asOf);
+    errors.asOf = cohorts.asOfError;
+    errors.cohorts = cohorts.problems.slice(0, 4).join(" ");
+    if (cohorts.problems.length > 4) errors.cohorts += " And " + (cohorts.problems.length - 4) + " more.";
     var discount = discountTyped === null ? null : monthlyGrowth(discountTyped / 100);
 
     var main = metrics({
@@ -393,6 +598,7 @@
       growth: growth,
       discount: discount,
       cap: cap,
+      blocked: blocked,
     });
     if (main.cacReason === "" && spend.reason !== "") main.cacReason = spend.reason;
 
@@ -436,6 +642,7 @@
               growth: growth,
               discount: discount,
               cap: cap,
+              blocked: blocked,
             }),
           });
         });
@@ -484,6 +691,7 @@
           growth: growth,
           discount: discount,
           cap: cap,
+          blocked: blocked,
         }),
       });
     });
@@ -504,8 +712,14 @@
       churnTyped: churnTyped,
       churnUnit: state.churnUnit,
       churn: churn,
-      churnAnnual: churn === null ? null : annualChurn(churn),
+      churnAnnual: churnAnnual,
       expansion: expansion,
+      // Expansion as the math uses it, in percent a year, and where it came
+      // from: "typed", "nrr", "none", "both" (refused) or "unusable".
+      expansionUsed: expansionUsed,
+      expansionFrom: expansionFrom,
+      nrrTyped: nrrTyped,
+      nrr: nrr,
       growth: growth,
       discountTyped: discountTyped,
       discount: discount,
@@ -517,6 +731,7 @@
       ready: problems.length === 0,
       sensitivity: sensitivity,
       segments: segments,
+      cohorts: cohorts,
     };
   }
 
@@ -526,6 +741,10 @@
     MAX_MONTHS: MAX_MONTHS,
     MAX_LAG: MAX_LAG,
     MAX_RATE: MAX_RATE,
+    MAX_NRR: MAX_NRR,
+    MAX_COHORTS: MAX_COHORTS,
+    MAX_COHORT_TEXT: MAX_COHORT_TEXT,
+    SMALL_COHORT: SMALL_COHORT,
     MIN_MARGIN: MIN_MARGIN,
     MAX_LINES: MAX_LINES,
     MAX_SEGMENTS: MAX_SEGMENTS,
@@ -542,6 +761,9 @@
     annualChurn: annualChurn,
     monthlyGrowth: monthlyGrowth,
     geometric: geometric,
+    observedChurn: observedChurn,
+    pooledChurn: pooledChurn,
+    readCohorts: readCohorts,
     metrics: metrics,
     compute: compute,
   };

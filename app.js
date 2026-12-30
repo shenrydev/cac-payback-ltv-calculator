@@ -14,7 +14,7 @@
   var CSV_NAME = "cac-payback-ltv-results.csv";
 
   // The fields that are always on the page, by id. Each is also a key of the inputs.
-  var TEXT_FIELDS = ["customers", "lag", "arpa", "margin", "churn", "expansion", "discount", "cap", "churnStep", "marginStep"];
+  var TEXT_FIELDS = ["customers", "lag", "arpa", "margin", "churn", "expansion", "nrr", "discount", "cap", "churnStep", "marginStep", "asOf"];
   var SEGMENT_FIELDS = [
     ["name", "Name"],
     ["spend", "Spend"],
@@ -153,6 +153,8 @@
     TEXT_FIELDS.forEach(function (key) {
       byId(key).value = state[key];
     });
+    // The pasted cohort table only ever goes back into its own box.
+    byId("cohorts").value = state.cohorts;
     buildLines(state.lines);
     buildSegments(state.segments);
     render();
@@ -173,6 +175,7 @@
       });
       state.segments.push(segment);
     }
+    state.cohorts = byId("cohorts").value;
     return Calc.normalize(state);
   }
 
@@ -210,6 +213,7 @@
     TEXT_FIELDS.forEach(function (key) {
       showError(key + "-error", result.errors[key]);
     });
+    showError("cohorts-error", result.errors.cohorts);
     result.lineErrors.forEach(function (message, index) {
       showError("line-error-" + index, message);
     });
@@ -235,9 +239,20 @@
           ? F.percent(result.churnTyped) + " a year is " + F.percent(result.churn * 100) + " a month, by compounding. It is not the yearly figure / 12."
           : F.percent(result.churnTyped) + " a month compounds to " + F.percent(result.churnAnnual * 100) + " a year.";
 
+    // The cohort table: what was observed, beside what is typed.
+    var observed = result.cohorts.overall;
+    byId("use-observed").disabled = observed === null;
+    byId("cohort-status").textContent =
+      observed === null
+        ? result.cohorts.typed
+          ? "No cohort can be used yet."
+          : "No cohort table pasted."
+        : "Observed: " + F.percent(observed.churn * 100) + " a month from " + F.plural(observed.cohorts, "cohort", "cohorts") + ". " +
+          (result.churn === null ? "No churn is typed yet." : "Typed: " + F.percent(result.churn * 100) + " a month.");
+
     byId("verdict").textContent = Report.verdict(result, F);
     byId("copy-box").hidden = true;
-    var started = spend.typed > 0 || result.customers !== null || result.arpa !== null || result.margin !== null || result.churn !== null;
+    var started = spend.typed > 0 || result.customers !== null || result.arpa !== null || result.margin !== null || result.churn !== null || observed !== null;
     byId("results-body").hidden = !started;
     if (!started) return;
 
@@ -257,13 +272,31 @@
       return row.used ? "marked" : "";
     }));
 
+    var retention = Report.retentionRows(result, F);
+    byId("retention-results").hidden = retention.length === 0;
+    byId("retention-note").textContent = Report.retentionNote(result, F);
+    fillRows("retention-rows", retention.map(function (row) {
+      return [row.label, row.formula, row.text];
+    }));
+
+    var cohorts = Report.cohortRows(result, F);
+    byId("cohort-results").hidden = cohorts.length === 0;
+    fillRows("cohort-rows", cohorts.map(function (row) {
+      return row.cells;
+    }), cohorts.map(function (row) {
+      return row.total ? "total" : "";
+    }));
+    fillList("cohort-notes", Report.cohortNotes(result, F));
+
     var chart = Report.chartData(result, F);
     Chart.draw(byId("chart"), chart);
     var curve = Report.curveRows(result, F);
     byId("curve-wrap").hidden = curve.length === 0;
     byId("curve-note").textContent =
       chart === null
-        ? "The curve needs revenue per account, gross margin and churn."
+        ? result.main.blocked
+          ? "The curve needs expansion or net revenue retention, not both."
+          : "The curve needs revenue per account, gross margin and churn."
         : "Month 1 is paid in full. After each month, churn takes its share of customers and expansion grows what the rest pay. The curve is not discounted.";
     fillRows("curve-rows", curve.map(function (row) {
       return row.cells;
@@ -412,8 +445,28 @@
     copyText(Report.buildSummary(lastResult, F), "Summary copied.", "Copy this summary by hand");
   });
 
+  // What to say once the link is copied. The cohort table is left out of a
+  // link that would be too long for the page to accept, and the page says so.
+  function linkMessage() {
+    return Share.leavesOutCohorts(readForm())
+      ? "Link copied. It holds every input on this page, the names included, but not the cohort table, which does not fit in a link this long."
+      : "Link copied. It holds every input on this page, the names included.";
+  }
+
   byId("copy-link").addEventListener("click", function () {
-    copyText(inputsLink(), "Link copied. It holds every input on this page, the names included.", "Copy this link by hand");
+    copyText(inputsLink(), linkMessage(), "Copy this link by hand");
+  });
+
+  // Puts the churn observed in the cohort table into the churn field, per
+  // month. The figure is a number the page worked out, never pasted text.
+  byId("use-observed").addEventListener("click", function () {
+    var observed = lastResult.cohorts.overall;
+    if (observed === null) return;
+    var state = readForm();
+    state.churn = observed.percent;
+    state.churnUnit = "month";
+    applyState(state);
+    setStatus("start-status", "Churn is now " + observed.percent + "% a month, the figure observed in the cohort table.");
   });
 
   byId("save-csv").addEventListener("click", function () {

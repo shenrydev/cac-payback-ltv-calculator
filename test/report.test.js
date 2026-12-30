@@ -123,7 +123,11 @@ test("the notes say a discount rate of zero changes nothing, and a margin below 
 
 test("the example's definitions name the lines left out and the other CAC", () => {
   const list = Report.definitions(example, F);
-  assert.equal(list.length, 5);
+  assert.equal(list.length, 6);
+  assert.equal(
+    list[5],
+    "Net revenue retention is (1 - yearly logo churn) x (1 + yearly expansion): 79.8% a year here. The only loss it counts is customers who leave. Definitions vary, so check which one a figure from elsewhere uses."
+  );
   assert.equal(list[0], "CAC counts 4 of 5 spend lines: $540,000 of $600,000. Left out: Brand and events ($60,000). With every line counted, CAC would be $5,000.");
   assert.equal(
     list[1],
@@ -217,6 +221,7 @@ test("the worked arithmetic of the example, line by line", () => {
     "Monthly churn = 1 - (1 - 24%)^(1/12) = 2.26%",
     "Expected lifetime with no cap = 1 / 2.26% = 44.2 months",
     "Expected lifetime inside the cap = (1 - (1 - 2.26%)^60) / 2.26% = 33 months",
+    "Net revenue retention for a year = (1 - 24%) x (1 + 5%) = 79.8%",
     "Monthly expansion = (1 + 5%)^(1/12) - 1 = 0.41%",
     "Monthly discount rate = (1 + 10%)^(1/12) - 1 = 0.8%",
     "LTV, not capped = $400 / (1 - (1 - 2.26%) x (1 + 0.41%)) = $21,473",
@@ -235,6 +240,7 @@ test("the worked arithmetic of the simple case", () => {
     "Simple revenue payback = $600 / $100 = 6 months",
     "Yearly churn = 1 - (1 - 5%)^12 = 45.96%",
     "Expected lifetime with no cap = 1 / 5% = 20 months",
+    "Net revenue retention for a year = 1 - 45.96% = 54.04%, with no expansion typed",
     "LTV, not capped = $50 / 5% = $1,000",
     "LTV to CAC = $1,000 / $600 = 1.7x",
   ]);
@@ -377,6 +383,8 @@ test("the summary of the example has every section, in order", () => {
     "## Inputs",
     "## Payback, three ways",
     "## Lifetime value, each way",
+    "## Logo churn and net revenue retention",
+    "## Observed churn from the cohort table",
     "## The arithmetic",
     "## Margin from one customer, month by month",
     "## Sensitivity",
@@ -650,4 +658,184 @@ test("a spend line or a segment named like a mention is split everywhere in the 
   assert.doesNotMatch(summary, /@[A-Za-z0-9]/);
   // Nothing else in the summary is markup.
   assert.doesNotMatch(summary.split("<!-- -->").join(""), /<|>/);
+});
+
+// Logo churn beside net revenue retention.
+
+const yearly = (changes) => run(Object.assign({ churn: "20", churnUnit: "year" }, changes || {}));
+const retention = (result) => Report.retentionRows(result, F).map((row) => [row.label, row.formula, row.text]);
+
+test("the retention table of the example sets logo churn beside net revenue retention, with the formula", () => {
+  assert.deepEqual(retention(example), [
+    ["Logo churn for a year", "As typed", "24%"],
+    ["Logo retention for a year", "1 - yearly logo churn", "76%"],
+    ["Expansion for a year", "As typed", "5%"],
+    ["Net revenue retention for a year", "(1 - yearly logo churn) x (1 + yearly expansion)", "79.8%"],
+  ]);
+  assert.equal(
+    Report.retentionNote(example, F),
+    "Expansion of 5% a year with logo churn of 24% a year is net revenue retention of 79.8%: (1 - 24%) x (1 + 5%). Back the other way: 79.8% / (1 - 24%) - 1 = 5%."
+  );
+});
+
+test("a monthly churn is compounded to a year first, and no expansion means retention is logo retention", () => {
+  assert.deepEqual(retention(run()), [
+    ["Logo churn for a year", "1 - (1 - monthly churn)^12", "45.96%"],
+    ["Logo retention for a year", "1 - yearly logo churn", "54.04%"],
+    ["Expansion for a year", "None typed", "0%"],
+    ["Net revenue retention for a year", "(1 - yearly logo churn) x (1 + yearly expansion)", "54.04%"],
+  ]);
+  assert.equal(Report.retentionNote(run(), F), "No expansion is typed, so net revenue retention is the same as logo retention: 54.04% a year.");
+});
+
+test("a typed net revenue retention shows the expansion it stands for, and the sum both ways", () => {
+  const result = yearly({ nrr: "110" });
+  assert.deepEqual(retention(result), [
+    ["Logo churn for a year", "As typed", "20%"],
+    ["Logo retention for a year", "1 - yearly logo churn", "80%"],
+    ["Expansion for a year", "net revenue retention / (1 - yearly logo churn) - 1", "37.5%"],
+    ["Net revenue retention for a year", "As typed", "110%"],
+  ]);
+  assert.equal(
+    Report.retentionNote(result, F),
+    "Net revenue retention of 110% a year with logo churn of 20% a year is expansion of 37.5% a year for the customers who stay: 110% / (1 - 20%) - 1. Back the other way: (1 - 20%) x (1 + 37.5%) = 110%."
+  );
+  assert.ok(Report.worked(result, F).includes("Expansion for a year = 110% / (1 - 20%) - 1 = 37.5%"));
+  assert.ok(Report.worked(result, F).includes("Monthly expansion = (1 + 37.5%)^(1/12) - 1 = 2.69%"));
+  assert.ok(Report.inputRows(result, F).some((cells) => cells[0] === "Net revenue retention" && cells[1] === "110% a year"));
+  assert.ok(Report.inputRows(result, F).every((cells) => cells[0] !== "Expansion"));
+  assert.match(Report.definitions(result, F)[5], /^Net revenue retention is \(1 - yearly logo churn\) x \(1 \+ yearly expansion\): 110% a year here, as typed\./);
+});
+
+test("a net revenue retention below logo retention is said to be expansion below zero, in plain words", () => {
+  const result = yearly({ nrr: "72", churnStep: "5" });
+  assert.equal(retention(result)[2][2], "-10%");
+  const note = Report.retentionNote(result, F);
+  assert.match(note, /is expansion of -10% a year for the customers who stay: 72% \/ \(1 - 20%\) - 1\./);
+  assert.match(note, /That expansion is below zero: the customers who stay pay less as time goes on\./);
+  assert.match(note, /The sensitivity rows and the segments keep that expansion and change only churn, so their own net revenue retention is not the typed one\.$/);
+  assert.ok(Report.worked(result, F).includes("Monthly expansion = (1 + -10%)^(1/12) - 1 = -0.87%"));
+});
+
+test("both typed: the short answer, the cards, the tables and the notes all say it is one or the other", () => {
+  const result = yearly({ expansion: "10", nrr: "88", cap: "60", lag: "1" });
+  const reason =
+    "Expansion and net revenue retention are both typed. They are two ways to give the same number, so the page takes one or the other. Clear one of them to get lifetime value and the curve.";
+  assert.equal(Report.verdict(result, F), "CAC $600. Paid back in 12 months on gross margin. No lifetime value. " + reason);
+  // Lifetime does not need expansion: (1 - 0.8^5) / (1 - 0.8^(1/12)) = 0.67232 / 0.018423 = 36.5 months.
+  assert.deepEqual(cardTexts(result), ["$600", "12 months", "36.5 months", "No figure", "No ratio"]);
+  assert.deepEqual(Report.notes(result, F), [reason]);
+  assert.deepEqual(Report.ltvRows(result, F).map((row) => row.text), ["No figure", "No figure"]);
+  assert.equal(Report.paybackRows(result, F)[2].text, "No figure");
+  assert.equal(Report.chartData(result, F), null);
+  assert.deepEqual(Report.curveRows(result, F), []);
+  assert.deepEqual(retention(result).slice(2), [
+    ["Expansion for a year", "Typed along with net revenue retention, so neither is used", "No figure"],
+    ["Net revenue retention for a year", "(1 - yearly logo churn) x (1 + yearly expansion)", "No figure"],
+  ]);
+  assert.equal(Report.retentionNote(result, F), "Expansion and net revenue retention are both typed. The page takes one or the other, so neither is used until one is cleared.");
+  assert.equal(Report.definitions(result, F).length, 5, "no retention definition while it is refused");
+  const summary = Report.buildSummary(result, F);
+  assert.ok(summary.includes("| Lifetime value (LTV) | No figure |"));
+  assert.doesNotMatch(summary, /No finite/);
+});
+
+test("a net revenue retention that cannot be used leaves the page on no expansion and says so", () => {
+  const result = run({ churn: "100", nrr: "50" });
+  assert.deepEqual(retention(result).slice(2), [
+    ["Expansion for a year", "net revenue retention / (1 - yearly logo churn) - 1", "No figure"],
+    ["Net revenue retention for a year", "As typed", "No figure"],
+  ]);
+  assert.equal(Report.retentionNote(result, F), "The typed net revenue retention cannot be turned into expansion with this churn, so it is not used. The message under its field says why.");
+  assert.equal(cardTexts(result)[3], "$50");
+});
+
+test("before the churn is typed there is no retention table", () => {
+  assert.deepEqual(Report.retentionRows(C.compute({ nrr: "110" }), F), []);
+  assert.equal(Report.retentionNote(C.compute({ nrr: "110" }), F), "");
+  assert.doesNotMatch(Report.buildSummary(C.compute({ nrr: "110" }), F), /## Logo churn and net revenue retention/);
+});
+
+// The cohort table.
+
+test("the cohort table of the example, row by row, with the row for all cohorts last", () => {
+  assert.deepEqual(Report.cohortRows(example, F).map((row) => row.cells), [
+    ["2025-07", "11", "40", "30", "10", "2.58%", "26.94%"],
+    ["2025-09", "9", "36", "29", "7", "2.37%", "25.05%"],
+    ["2025-11", "7", "44", "38", "6", "2.07%", "22.22%"],
+    ["2026-01", "5", "50", "45", "5", "2.09%", "22.34%"],
+    ["2026-03", "3", "15", "14", "1", "2.27%", "24.12%"],
+    ["2026-05", "1", "48", "47", "1", "2.08%", "22.33%"],
+    ["All cohorts", "", "233", "203", "30", "2.3%", "24.32%"],
+  ]);
+  assert.deepEqual(Report.cohortRows(example, F).map((row) => row.total), [false, false, false, false, false, false, true]);
+  assert.equal(Report.COHORT_HEADERS.length, 7);
+});
+
+test("the first cohort of the example, by hand", () => {
+  // 40 down to 30 in 11 months: 1 - 0.75^(1/11) = 0.02581, and 1 - 0.75^(12/11) = 0.2694.
+  const row = example.cohorts.rows[0];
+  assert.ok(Math.abs(row.churn - 0.02581) < 0.00001);
+  assert.ok(Math.abs(row.annual - 0.2694) < 0.0001);
+});
+
+test("the cohort notes give the method, the month, the comparison and the counts of the small cohort", () => {
+  assert.deepEqual(Report.cohortNotes(example, F), [
+    "Each cohort's rate is 1 - (still active / customers at start)^(1 / months elapsed). Months are counted from the cohort's start month to 2026-06, the month you set. The page never reads today's date.",
+    "All cohorts together: the one monthly rate that, applied to each cohort for its own months, leaves the same 203 of 233 customers still active. That is 2.3% a month, which compounds to 24.32% a year. It treats churn as one steady rate, as the rest of this page does.",
+    "Typed logo churn: 2.26% a month (24% a year). Observed in the cohort table: 2.3% a month (24.32% a year). The figures on this page use the typed one.",
+    "Cohort 2026-03 is small: 15 customers at start, 14 still active after 3 months. One more or one fewer still active would make its rate 0% or 4.66% a month.",
+  ]);
+});
+
+test("the cohort notes make no claim about what the counts prove, and grade nothing", () => {
+  const tables = [require("../sample.js").EXAMPLE.cohorts, "2026-05, 3, 1\n2026-04, 2, 2\n2026-01, 1, 0", "2026-01, 5000, 4000"];
+  tables.forEach((text) => {
+    const words = Report.cohortNotes(run({ cohorts: text, asOf: "2026-06" }), F).join(" ");
+    assert.doesNotMatch(words, /significan|confiden|reliab|statistic|sample size|margin of error|p-value|likely|unlikely|noise|trust|too (few|small|high|low)|good|bad|healthy|worse|better|warning|should/i);
+  });
+});
+
+test("with no churn typed the comparison says so, and with one cohort of one customer the words still read", () => {
+  const result = C.compute({ cohorts: "2026-05, 1, 1", asOf: "2026-06" });
+  const notes = Report.cohortNotes(result, F);
+  assert.equal(notes[2], "No logo churn is typed yet. Observed in the cohort table: 0% a month (0% a year).");
+  assert.equal(notes[3], "Cohort 2026-05 is small: 1 customer at start, 1 still active after 1 month. One more or one fewer still active would make its rate 0% or 100% a month.");
+});
+
+test("many small cohorts get eight notes and one line for the rest, and rows left out are listed", () => {
+  const text = Array.from({ length: 11 }, (_, index) => "2025-" + String(101 + index).slice(1) + ", 5, 4").join("\n") + "\n2026-01, 9, 10";
+  const notes = Report.cohortNotes(run({ cohorts: text, asOf: "2026-06" }), F);
+  assert.equal(notes.filter((note) => /^Cohort \d{4}-\d{2} is small/.test(note)).length, 8);
+  assert.ok(notes.includes("3 more cohorts started with fewer than 20 customers."));
+  assert.equal(notes[notes.length - 1], "Left out. Line 12: more customers are still active than there were at the start.");
+});
+
+test("with no usable cohort there is no table and there are no notes", () => {
+  for (const changes of [{}, { cohorts: "2026-01, 50, 45" }, { cohorts: "nonsense", asOf: "2026-06" }, { asOf: "2026-06" }]) {
+    const result = run(changes);
+    assert.deepEqual(Report.cohortRows(result, F), []);
+    assert.deepEqual(Report.cohortNotes(result, F), []);
+    assert.doesNotMatch(Report.buildSummary(result, F), /Observed churn from the cohort table/);
+  }
+});
+
+test("the summary of the example holds both new sections, and names the table among the inputs", () => {
+  const text = Report.buildSummary(example, F);
+  assert.ok(text.includes("| Net revenue retention for a year | (1 - yearly logo churn) x (1 + yearly expansion) | 79.8% |"));
+  assert.ok(text.includes("| 2026-03 | 3 | 15 | 14 | 1 | 2.27% | 24.12% |"));
+  assert.ok(text.includes("| All cohorts |  | 233 | 203 | 30 | 2.3% | 24.32% |"));
+  assert.ok(text.includes("| Cohort table | 6 cohorts, counted as of 2026-06 |"));
+  assert.ok(text.includes("- Cohort 2026-03 is small: 15 customers at start, 14 still active after 3 months."));
+  assert.ok(text.includes("- Each cohort's rate is 1 - (still active / customers at start)^(1 / months elapsed)."));
+});
+
+test("hostile text pasted as a cohort table reaches no words the page builds", () => {
+  const hostile = "<img src=x onerror=alert(1)>, 1, 1\n[click](http://bad.example), 2, 2\n@someone, 3, 3\n2026-01, 10, 9";
+  const result = run({ cohorts: hostile, asOf: "2026-06" });
+  const words = [Report.buildSummary(result, F), Report.cohortNotes(result, F).join(" "), Report.verdict(result, F), result.errors.cohorts].join("\n");
+  assert.doesNotMatch(words, /img|onerror|alert|click|bad\.example|someone/);
+  // The first line has no digit in its first cell, so it is taken for a heading and skipped.
+  assert.ok(Report.cohortNotes(result, F).includes("Left out. Line 2: cannot be read. Use a month as YYYY-MM, then two whole numbers with no commas inside them."));
+  assert.equal(Report.cohortRows(result, F).length, 2);
 });

@@ -11,10 +11,15 @@
 //   gm=80                  gross margin percent, which may be below zero
 //   ch=24     cu=y         logo churn percent, per month (m) or year (y)
 //   ex=5                   expansion percent per year
+//   nr=110                 net revenue retention percent per year
 //   dr=10                  discount rate percent per year
 //   cap=60                 cap on lifetime in months. Left out means no cap.
 //   cs=4      ms=5         steps for the sensitivity table
 //   sg=Name:spend:customers:revenue:churn,...   segments (optional)
+//   co=2026-01:40:31,...   cohort rows, each month:at start:still active (optional)
+//   ao=2026-06             the month the cohort counts are as of (optional)
+// The cohort rows are left out when the link would be longer than the page
+// accepts, so a link is never made that the page would refuse.
 // A number is plain digits with an optional decimal part, inside a fixed
 // range. A name is percent encoded. Anything that is not exactly this is
 // ignored whole.
@@ -26,12 +31,15 @@
   var MAX_LENGTH = 8000;
   var MAX_LINES = 8;
   var MAX_SEGMENTS = 6;
+  var MAX_COHORTS = 120;
   var MAX_NAME = 40;
   var CURRENCIES = ["USD", "EUR", "GBP", "CAD", "AUD"];
   var NUMBER = /^(\d{1,13}(\.\d{1,6})?)?$/;
   var SIGNED = /^(-?\d{1,13}(\.\d{1,6})?)?$/;
   var NAME = /^[A-Za-z0-9\-_.!~*'()%]{0,480}$/;
   var UNIT = /^[my]$/;
+  var MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
+  var WHOLE = /^\d{1,10}$/;
   var MONEY = 1e12;
   // The key in the link, the name of the value, the least and the most it may be.
   var NUMBERS = [
@@ -41,6 +49,7 @@
     ["gm", "margin", -100, 100],
     ["ch", "churn", 0, 100],
     ["ex", "expansion", 0, 1000],
+    ["nr", "nrr", 0, 1100],
     ["dr", "discount", 0, 1000],
     ["cap", "cap", 1, 600],
     ["cs", "churnStep", 0, 100],
@@ -100,8 +109,43 @@
     }
   }
 
-  // `state` is the set of inputs in the shape ltv.js normalize() returns.
-  function encode(state) {
+  // The rows of the pasted cohort table that are well formed, as
+  // "month:at start:still active". The same reading as the math uses: a
+  // heading line is skipped, a line that is not exactly a month and two whole
+  // numbers is left out, and so is one with more still active than at start.
+  function cohortRows(text) {
+    var rows = [];
+    var seen = 0;
+    if (typeof text !== "string") return rows;
+    text.split(/\r\n?|\n/).forEach(function (line) {
+      var trimmed = line.trim();
+      if (trimmed === "") return;
+      var cells = trimmed.split(/\s*[,;\t]\s*|\s+/);
+      if (seen === 0 && !/\d/.test(cells[0])) {
+        seen = -1;
+        return;
+      }
+      if (seen === -1) seen = 0;
+      seen++;
+      if (seen > MAX_COHORTS || cells.length !== 3) return;
+      var month = cells[0].length === 10 && /^-\d{2}$/.test(cells[0].slice(7)) ? cells[0].slice(0, 7) : cells[0];
+      if (!MONTH.test(month) || !WHOLE.test(cells[1]) || !WHOLE.test(cells[2])) return;
+      var atStart = Number(cells[1]);
+      var active = Number(cells[2]);
+      if (atStart < 1 || atStart > 1e9 || active > atStart) return;
+      rows.push(month + ":" + atStart + ":" + active);
+    });
+    return rows;
+  }
+
+  function asOfMonth(value) {
+    var text = typeof value === "string" ? value.trim() : "";
+    if (text.length === 10 && /^-\d{2}$/.test(text.slice(7))) text = text.slice(0, 7);
+    return MONTH.test(text) ? text : "";
+  }
+
+  // The link in two forms: without the cohort table, and with it.
+  function build(state) {
     var source = state && typeof state === "object" ? state : {};
     var lines = Array.isArray(source.lines) && source.lines.length > 0 ? source.lines.slice(0, MAX_LINES) : [{}];
     var parts = [
@@ -126,7 +170,27 @@
         return [name(item.name), number(item.spend, 0, MONEY), number(item.customers, 0, 1e9), number(item.arpa, 0, MONEY), number(item.churn, 0, 100)].join(":");
       }).join(","));
     }
-    return parts.join("&");
+    var short = parts.join("&");
+    var rows = cohortRows(source.cohorts);
+    var asOf = asOfMonth(source.asOf);
+    if (rows.length > 0) parts.push("co=" + rows.join(","));
+    if (asOf !== "") parts.push("ao=" + asOf);
+    var full = parts.join("&");
+    // One more character for the "#" the page reads with it.
+    return { short: short, full: full, fits: full.length + 1 <= MAX_LENGTH, cohorts: rows.length };
+  }
+
+  // `state` is the set of inputs in the shape ltv.js normalize() returns.
+  // The cohort table travels only when the whole link still fits.
+  function encode(state) {
+    var link = build(state);
+    return link.fits ? link.full : link.short;
+  }
+
+  // True when the inputs hold cohort rows that encode() leaves out.
+  function leavesOutCohorts(state) {
+    var link = build(state);
+    return link.cohorts > 0 && !link.fits;
   }
 
   function readName(text) {
@@ -177,13 +241,16 @@
       churn: "",
       churnUnit: "month",
       expansion: "",
+      nrr: "",
       discount: "",
       cap: "",
       churnStep: "",
       marginStep: "",
       segments: [],
+      cohorts: "",
+      asOf: "",
     };
-    var known = ["sp", "cur", "sg"];
+    var known = ["sp", "cur", "sg", "co", "ao"];
 
     var items = found.sp.split(",");
     if (items.length < 1 || items.length > MAX_LINES) return null;
@@ -233,12 +300,32 @@
       }
     }
 
+    if ("co" in found) {
+      var cohorts = found.co.split(",");
+      if (cohorts.length < 1 || cohorts.length > MAX_COHORTS) return null;
+      var lines = [];
+      for (var c = 0; c < cohorts.length; c++) {
+        var cohort = cohorts[c].split(":");
+        if (cohort.length !== 3 || !MONTH.test(cohort[0]) || !WHOLE.test(cohort[1]) || !WHOLE.test(cohort[2])) return null;
+        var atStart = Number(cohort[1]);
+        var active = Number(cohort[2]);
+        if (atStart < 1 || atStart > 1e9 || active > atStart) return null;
+        // Written back from the numbers, never copied from the link.
+        lines.push(cohort[0] + ", " + atStart + ", " + active);
+      }
+      state.cohorts = lines.join("\n");
+    }
+    if ("ao" in found) {
+      if (!MONTH.test(found.ao)) return null;
+      state.asOf = found.ao;
+    }
+
     // A key that is not on the list makes the whole link void.
     for (var k in found) if (known.indexOf(k) === -1) return null;
     return state;
   }
 
-  var api = { VERSION: VERSION, MAX_LENGTH: MAX_LENGTH, CURRENCIES: CURRENCIES, encode: encode, decode: decode };
+  var api = { VERSION: VERSION, MAX_LENGTH: MAX_LENGTH, MAX_COHORTS: MAX_COHORTS, CURRENCIES: CURRENCIES, encode: encode, decode: decode, leavesOutCohorts: leavesOutCohorts };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.CacLtvShare = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

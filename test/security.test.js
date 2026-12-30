@@ -18,10 +18,12 @@ const Csv = require("../csv.js");
 const Sample = require("../sample.js");
 
 const PAGE = "https://shenrydev.github.io/cac-payback-ltv-calculator/";
-const EXAMPLE_LINK =
+// The example as a link made before net revenue retention and the cohort table existed.
+const OLD_LINK =
   "#v=1&sp=Paid%20media:180000:1,Sales%20team%20pay:240000:1,Marketing%20team%20pay:96000:1,Tools%20and%20software:24000:1,Brand%20and%20events:60000:0" +
   "&cur=USD&n=120&lag=2&ar=500&gm=80&ch=24&ex=5&dr=10&cap=60&cs=4&ms=5&au=m&cu=y" +
   "&sg=Self%20serve:90000:60:200:36,Sales%20led:330000:45:900:15,Partner:120000:15:700:20";
+const EXAMPLE_LINK = OLD_LINK + "&co=2025-07:40:30,2025-09:36:29,2025-11:44:38,2026-01:50:45,2026-03:15:14,2026-05:48:47&ao=2026-06";
 
 // Every file in the project, apart from what git and the editor keep.
 function listFiles(dir, prefix) {
@@ -386,10 +388,10 @@ test("text that carries a typed name wraps, so one long word cannot push a narro
 
 test("every control on the page has a label, and every button has words on it", () => {
   const ids = [...html.matchAll(/<(?:input|select|textarea|progress)\b[^>]*\sid="([^"]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(ids, ["currency", "customers", "lag", "arpa", "arpaUnit", "margin", "churn", "churnUnit", "expansion", "discount", "cap", "churnStep", "marginStep", "copy-text"]);
+  assert.deepEqual(ids, ["currency", "customers", "lag", "arpa", "arpaUnit", "margin", "churn", "churnUnit", "expansion", "nrr", "discount", "cap", "churnStep", "marginStep", "cohorts", "asOf", "copy-text"]);
   ids.forEach((id) => assert.match(html, new RegExp(`<label for="${id}"`), `${id} has no label`));
   const buttons = [...html.matchAll(/<button\b[^>]*>([^<]*)<\/button>/g)];
-  assert.equal(buttons.length, 8);
+  assert.equal(buttons.length, 9);
   buttons.forEach((m) => {
     assert.ok(m[1].trim().length > 3, m[0]);
     assert.match(m[0], /type="button"/);
@@ -398,13 +400,13 @@ test("every control on the page has a label, and every button has words on it", 
 
 test("every table that can scroll sideways can be reached and scrolled from the keyboard", () => {
   const wraps = [...html.matchAll(/<div\b([^>]*class="table-wrap"[^>]*)>/g)].map((m) => m[1]);
-  assert.equal(wraps.length, 5);
+  assert.equal(wraps.length, 7);
   wraps.forEach((attrs) => {
     assert.match(attrs, /tabindex="0"/);
     assert.match(attrs, /role="region"/);
     assert.match(attrs, /aria-labelledby="[a-z-]+"/);
   });
-  assert.equal(html.match(/<table\b/g).length, 5);
+  assert.equal(html.match(/<table\b/g).length, 7);
   assert.match(html, /<div id="chart" class="curve-chart" role="img"><\/div>/);
 });
 
@@ -646,7 +648,7 @@ test("the example fills the page with the figures the math tests expect", () => 
   assert.equal(page.text("spend-total"), "Counted in CAC: $540,000. Left out: $60,000.");
   assert.equal(page.text("churn-help"), "24% a year is 2.26% a month, by compounding. It is not the yearly figure / 12.");
   assert.equal(page.text("arpa-help"), "That is $6,000 a year.");
-  assert.equal(page.list("definitions").length, 5);
+  assert.equal(page.list("definitions").length, 6);
   assert.equal(page.list("definitions")[0], "CAC counts 4 of 5 spend lines: $540,000 of $600,000. Left out: Brand and events ($60,000). With every line counted, CAC would be $5,000.");
   assert.deepEqual(page.rows("payback-rows").map((row) => [row[0], row[2]]), [
     ["Gross margin payback", "11.3 months"],
@@ -661,7 +663,7 @@ test("the example fills the page with the figures the math tests expect", () => 
   ]);
   assert.equal(page.rows("curve-rows").length, 12);
   assert.deepEqual(page.rows("curve-rows")[6], ["13", "$4,657", "$156.71 ahead, break-even"]);
-  assert.equal(page.list("worked").length, 14);
+  assert.equal(page.list("worked").length, 15);
   assert.equal(page.list("worked")[0], "CAC = $540,000 / 120 customers = $4,500");
   assert.equal(page.get("sensitivity-results").hidden, false);
   assert.equal(page.rows("sensitivity-rows").length, 9);
@@ -1093,6 +1095,298 @@ test("before there is a curve, the chart says what it needs", () => {
   assert.equal(page.text("curve-note"), "The curve needs revenue per account, gross margin and churn.");
 });
 
+// Net revenue retention and the cohort table on the page.
+
+test("a link made before the new inputs existed opens with the same figures as it always did", () => {
+  const page = openPage(OLD_LINK);
+  assert.equal(page.text("verdict"), "CAC $4,500. Paid back in 11.3 months on gross margin. Lifetime value $12,111, 2.7x CAC.");
+  assert.deepEqual(page.cards(), ["$4,500", "11.3 months", "33 months", "$12,111", "2.7x"]);
+  assert.deepEqual(page.rows("ltv-rows").map((row) => [row[0], row[2], row[3], row[4]]), [
+    ["Not capped, not discounted", "$21,473", "4.8x", ""],
+    ["Capped at 60 months", "$14,524", "3.2x", ""],
+    ["Capped at 60 months and discounted at 10% a year", "$12,111", "2.7x", "Headline"],
+  ]);
+  assert.deepEqual(page.rows("payback-rows").map((row) => row[2]), ["11.3 months", "9 months", "Month 13", "13.3 months"]);
+  assert.deepEqual(page.rows("sensitivity-rows")[4], ["24% a year (as typed)", "80%", "11.3 months", "Month 13", "$12,111", "2.7x"]);
+  assert.deepEqual(page.rows("segment-rows")[1], ["Sales led", "$330,000", "45", "$7,333", "$900", "15% a year", "10.2 months", "Month 11", "41.4 months", "$27,033", "3.7x"]);
+  assert.deepEqual(page.rows("curve-rows")[6], ["13", "$4,657", "$156.71 ahead, break-even"]);
+  // The new inputs are empty, and the cohort table shows nothing.
+  assert.equal(page.get("nrr").value, "");
+  assert.equal(page.get("cohorts").value, "");
+  assert.equal(page.get("asOf").value, "");
+  assert.equal(page.get("cohort-results").hidden, true);
+  assert.equal(page.get("use-observed").disabled, true);
+  assert.equal(page.text("cohort-status"), "No cohort table pasted.");
+  ["nrr-error", "asOf-error", "cohorts-error", "expansion-error"].forEach((id) => assert.equal(page.get(id).hidden, true, id));
+  assert.deepEqual(page.replaced, [PAGE]);
+});
+
+test("the example shows logo churn beside net revenue retention, and the cohort table beside the typed churn", () => {
+  const page = openPage();
+  page.click("load-example");
+  assert.equal(page.get("retention-results").hidden, false);
+  assert.deepEqual(page.rows("retention-rows"), [
+    ["Logo churn for a year", "As typed", "24%"],
+    ["Logo retention for a year", "1 - yearly logo churn", "76%"],
+    ["Expansion for a year", "As typed", "5%"],
+    ["Net revenue retention for a year", "(1 - yearly logo churn) x (1 + yearly expansion)", "79.8%"],
+  ]);
+  assert.equal(page.text("retention-note"), "Expansion of 5% a year with logo churn of 24% a year is net revenue retention of 79.8%: (1 - 24%) x (1 + 5%). Back the other way: 79.8% / (1 - 24%) - 1 = 5%.");
+  assert.equal(page.get("cohort-results").hidden, false);
+  assert.equal(page.rows("cohort-rows").length, 7);
+  assert.deepEqual(page.rows("cohort-rows")[0], ["2025-07", "11", "40", "30", "10", "2.58%", "26.94%"]);
+  assert.deepEqual(page.rows("cohort-rows")[6], ["All cohorts", "", "233", "203", "30", "2.3%", "24.32%"]);
+  assert.deepEqual(page.get("cohort-rows").children.map((row) => row.className), ["", "", "", "", "", "", "total"]);
+  assert.deepEqual(page.list("cohort-notes"), Report.cohortNotes(C.compute(Sample.EXAMPLE), F));
+  assert.equal(page.list("cohort-notes").length, 4);
+  assert.equal(page.text("cohort-status"), "Observed: 2.3% a month from 6 cohorts. Typed: 2.26% a month.");
+  assert.equal(page.get("use-observed").disabled, false);
+  assert.equal(page.get("asOf").value, "2026-06");
+  assert.equal(page.get("cohorts").value.split("\n").length, 6);
+});
+
+test("the cohort table changes no figure until the button is pressed, and then only the churn input", () => {
+  const page = openPage();
+  page.click("load-example");
+  const before = page.cards();
+  page.type("cohorts", "2026-01, 100, 50");
+  assert.deepEqual(page.cards(), before, "pasting a table moves nothing");
+  assert.equal(page.get("churn").value, "24");
+  assert.equal(page.text("cohort-status"), "Observed: 12.94% a month from 1 cohort. Typed: 2.26% a month.");
+  page.click("use-observed");
+  // 1 - 0.5^(1/5) = 0.129449, typed in as a percent a month. A year of it is 1 - 0.5^(12/5) = 81.05%.
+  assert.equal(page.get("churn").value, "12.9449");
+  assert.equal(page.get("churnUnit").value, "month");
+  assert.equal(page.text("start-status"), "Churn is now 12.9449% a month, the figure observed in the cohort table.");
+  assert.equal(page.text("churn-help"), "12.94% a month compounds to 81.05% a year.");
+  assert.notDeepEqual(page.cards(), before);
+  assert.equal(page.text("cohort-status"), "Observed: 12.94% a month from 1 cohort. Typed: 12.94% a month.");
+  // Everything else is as it was.
+  assert.equal(page.get("expansion").value, "5");
+  assert.equal(page.get("cap").value, "60");
+  assert.equal(page.get("line-amount-1").value, "240000");
+  assert.equal(page.get("line-in-4").checked, false);
+  assert.equal(page.get("segment-churn-2").value, "20");
+  assert.equal(page.get("cohorts").value, "2026-01, 100, 50");
+  assert.deepEqual(page.replaced, []);
+  assert.equal(page.location.href, PAGE);
+});
+
+test("the button that uses the observed churn does nothing until there is a figure to use", () => {
+  const page = openPage();
+  typeSimple(page);
+  assert.equal(page.get("use-observed").disabled, true);
+  page.click("use-observed");
+  assert.equal(page.get("churn").value, "5");
+  page.type("cohorts", "2026-01, 100, 50");
+  assert.equal(page.get("use-observed").disabled, true, "no as of month yet");
+  assert.equal(page.text("asOf-error"), "Type the month the counts are as of, written as YYYY-MM. The page never reads today's date.");
+  assert.equal(page.get("asOf-error").hidden, false);
+  assert.equal(page.text("cohort-status"), "No cohort can be used yet.");
+  assert.equal(page.get("cohort-results").hidden, true);
+  page.type("asOf", "last June");
+  assert.equal(page.text("asOf-error"), "Use a month written as YYYY-MM, such as 2026-06.");
+  assert.equal(page.get("use-observed").disabled, true);
+  page.type("asOf", "2026-06");
+  assert.equal(page.get("asOf-error").hidden, true);
+  assert.equal(page.get("use-observed").disabled, false);
+  assert.equal(page.get("cohort-results").hidden, false);
+});
+
+test("a cohort table alone, with nothing else typed, still shows its results", () => {
+  const page = openPage();
+  page.type("cohorts", "2026-04, 100, 81");
+  page.type("asOf", "2026-06");
+  assert.equal(page.get("results-body").hidden, false);
+  assert.deepEqual(page.rows("cohort-rows"), [
+    ["2026-04", "2", "100", "81", "19", "10%", "71.76%"],
+    ["All cohorts", "", "100", "81", "19", "10%", "71.76%"],
+  ]);
+  assert.equal(page.text("cohort-status"), "Observed: 10% a month from 1 cohort. No churn is typed yet.");
+  page.click("use-observed");
+  assert.equal(page.get("churn").value, "10");
+  assert.equal(page.get("retention-results").hidden, false);
+});
+
+test("rows that cannot be used are named by line under the box, and the rest are still worked out", () => {
+  const page = openPage();
+  page.type("asOf", "2026-06");
+  page.type("cohorts", "2026-01, 50, 60\n2026-02, 20, 18\nwhat");
+  assert.equal(page.get("cohorts-error").hidden, false);
+  assert.equal(
+    page.text("cohorts-error"),
+    "Line 1: more customers are still active than there were at the start. Line 3: cannot be read. Use a month as YYYY-MM, then two whole numbers with no commas inside them."
+  );
+  assert.equal(page.rows("cohort-rows").length, 2);
+  page.type("cohorts", "2026-02, 20, 18");
+  assert.equal(page.get("cohorts-error").hidden, true);
+});
+
+test("typing net revenue retention instead of expansion shows the expansion it stands for", () => {
+  const page = openPage();
+  typeSimple(page);
+  page.type("churn", "20");
+  page.pick("churnUnit", "year");
+  page.type("nrr", "110");
+  assert.equal(page.get("nrr-error").hidden, true);
+  assert.deepEqual(page.rows("retention-rows").map((row) => row[2]), ["20%", "80%", "37.5%", "110%"]);
+  assert.match(page.text("retention-note"), /^Net revenue retention of 110% a year with logo churn of 20% a year is expansion of 37\.5% a year/);
+  const viaRetention = page.cards();
+  page.type("nrr", "");
+  page.type("expansion", "37.5");
+  assert.deepEqual(page.cards(), viaRetention, "the same figures as typing that expansion");
+});
+
+test("typing both expansion and net revenue retention is refused under both fields and in the results", () => {
+  const page = openPage();
+  page.click("load-example");
+  const before = page.cards();
+  page.type("nrr", "79.8");
+  assert.equal(page.text("expansion-error"), "Net revenue retention is typed too. Clear one of the two.");
+  assert.equal(page.text("nrr-error"), "Expansion is typed too. Clear one of the two.");
+  assert.equal(page.get("expansion-error").hidden, false);
+  assert.equal(page.get("nrr-error").hidden, false);
+  assert.deepEqual(page.cards(), ["$4,500", "11.3 months", "33 months", "No figure", "No ratio"]);
+  assert.match(page.text("verdict"), /No lifetime value\. Expansion and net revenue retention are both typed\./);
+  assert.deepEqual(page.rows("ltv-rows").map((row) => row[2]), ["No figure", "No figure", "No figure"]);
+  assert.equal(page.rows("payback-rows")[2][2], "No figure");
+  assert.equal(page.text("curve-note"), "The curve needs expansion or net revenue retention, not both.");
+  assert.equal(page.get("curve-wrap").hidden, true);
+  assert.equal(page.get("chart").children.length, 0);
+  page.rows("sensitivity-rows").forEach((row) => assert.deepEqual(row.slice(3), ["No figure", "No figure", "No ratio"]));
+  page.made.forEach((node) => assert.doesNotMatch(node.text, /NaN|Infinity|undefined|null/));
+  // Clearing either one brings the figures back.
+  page.type("nrr", "");
+  assert.deepEqual(page.cards(), before);
+  assert.equal(page.get("expansion-error").hidden, true);
+});
+
+test("hostile text pasted as a cohort table stays in its own box and reaches nothing else", () => {
+  const hostile = '<img src=x onerror=alert(1)>, 1, 1\n=HYPERLINK("http://bad.example"), 2, 2\n@someone, 3, 3\njavascript:alert(1)\n2026-01, 10, 9\n__proto__, 1, 1';
+  const page = openPage();
+  typeSimple(page);
+  page.type("asOf", "2026-06");
+  page.type("cohorts", hostile);
+  assert.equal(page.rows("cohort-rows").length, 2);
+  const leak = /onerror|alert|HYPERLINK|bad\.example|someone|javascript|__proto__/;
+  page.made.forEach((node) => {
+    if (node.id === "cohorts") return;
+    assert.doesNotMatch(node.text, leak);
+    assert.doesNotMatch(String(node.value), leak);
+    Object.keys(node.attributes).forEach((key) => assert.doesNotMatch(node.attributes[key], leak, key));
+    assert.doesNotMatch(String(node.id), leak);
+    assert.doesNotMatch(node.className, leak);
+  });
+  page.click("copy-summary");
+  page.click("copy-link");
+  page.click("save-csv");
+  assert.doesNotMatch(page.copied[0], leak);
+  assert.doesNotMatch(page.copied[1], leak);
+  assert.ok(page.copied[1].endsWith("&co=2026-01:10:9&ao=2026-06"));
+  assert.doesNotMatch(page.downloads[0].text, leak);
+  assert.equal(page.made.filter((node) => node.tagName === "img" || node.tagName === "script").length, 0);
+  // Pressing the button types a number the page worked out, never the pasted text.
+  page.click("use-observed");
+  assert.match(page.get("churn").value, /^\d+(\.\d{1,4})?$/);
+});
+
+test("the pasted table is read and written in one place each, and the churn the button types is the page's own number", () => {
+  const app = read("app.js");
+  assert.equal(app.match(/byId\("cohorts"\)\.value/g).length, 2);
+  assert.match(app, /byId\("cohorts"\)\.value = state\.cohorts;/);
+  assert.match(app, /state\.cohorts = byId\("cohorts"\)\.value;/);
+  const press = app.slice(app.indexOf('byId("use-observed").addEventListener("click"'), app.indexOf('byId("save-csv").addEventListener("click"'));
+  assert.match(press, /var observed = lastResult\.cohorts\.overall;\s*if \(observed === null\) return;/);
+  assert.match(press, /state\.churn = observed\.percent;\s*state\.churnUnit = "month";\s*applyState\(state\);/);
+  assert.match(read("ltv.js"), /percent: String\(Math\.round\(pooled \* 1e6\) \/ 1e4\),/);
+  // The reader never puts a piece of the pasted text into a message.
+  const ltv = read("ltv.js");
+  const reader = ltv.slice(ltv.indexOf("function readCohorts("), ltv.indexOf("function compute("));
+  [...reader.matchAll(/problems\.push\(([^;]+);/g)].forEach((m) => assert.doesNotMatch(m[1], /cells|trimmed|\bline\b(?! \+)|text/, m[1]));
+  assert.ok([...reader.matchAll(/problems\.push\(/g)].length >= 6);
+});
+
+test("the copied link carries the cohort table when it fits, and says so plainly when it does not", () => {
+  const page = openPage();
+  page.click("load-example");
+  page.click("copy-link");
+  assert.ok(page.copied[0].endsWith("&co=2025-07:40:30,2025-09:36:29,2025-11:44:38,2026-01:50:45,2026-03:15:14,2026-05:48:47&ao=2026-06"));
+  assert.equal(page.text("copy-status"), "Link copied. It holds every input on this page, the names included.");
+
+  // Eight lines and six segments with the longest names there can be, and a full table.
+  const name = "\u5e7f".repeat(40);
+  const big = openPage();
+  big.click("load-example");
+  for (let i = 0; i < 3; i++) big.click("add-line");
+  for (let i = 0; i < 3; i++) big.click("add-segment");
+  for (let i = 0; i < 8; i++) {
+    big.type("line-name-" + i, name);
+    big.type("line-amount-" + i, "999999999999.999999");
+  }
+  for (let i = 0; i < 6; i++) {
+    big.type("segment-name-" + i, name);
+    ["spend", "arpa"].forEach((key) => big.type("segment-" + key + "-" + i, "999999999999.999999"));
+    big.type("segment-customers-" + i, "999999999.999999");
+    big.type("segment-churn-" + i, "99.999999");
+  }
+  const row = (index) => "20" + String(10 + Math.floor(index / 12)) + "-" + String(101 + (index % 12)).slice(1) + ", 1000000000, 999999999";
+  big.type("cohorts", Array.from({ length: 120 }, (_, index) => row(index)).join("\n"));
+  big.type("asOf", "2099-01");
+  assert.equal(big.rows("cohort-rows").length, 121);
+  big.click("copy-link");
+  const link = big.copied[0];
+  assert.doesNotMatch(link, /co=|ao=/);
+  assert.equal(
+    big.text("copy-status"),
+    "Link copied. It holds every input on this page, the names included, but not the cohort table, which does not fit in a link this long."
+  );
+  // The page accepts the link it made.
+  const fragment = link.slice(link.indexOf("#"));
+  assert.ok(fragment.length <= 8000);
+  const opened = openPage(fragment);
+  assert.equal(opened.get("line-name-7").value, name);
+  assert.equal(opened.get("segments").children.length, 6);
+  assert.equal(opened.get("cohorts").value, "");
+  assert.deepEqual(opened.replaced, [PAGE]);
+});
+
+test("the page says the as of month is the user's, and names how the cohort table is read", () => {
+  const flat = html.replace(/\s+/g, " ");
+  assert.match(flat, /You set it\. The page never reads today's date\./);
+  assert.match(flat, /Nothing changes unless you press the button\./);
+  assert.match(flat, /Up to 120 rows\./);
+  assert.match(flat, /<strong>Observed churn of a cohort<\/strong> = 1 - \(still active \/ customers at start\)\^\(1 \/ months elapsed\)/);
+  assert.match(flat, /That 20 is a round number, not a statistical test\./);
+  assert.match(flat, /<strong>Net revenue retention for a year<\/strong> = \(1 - yearly logo churn\) x \(1 \+ yearly expansion\)\./);
+  assert.match(flat, /Definitions vary: some count downgrades apart, some leave out customers who left, and some measure a different period\./);
+  assert.match(html, /<textarea id="cohorts" rows="6" maxlength="6000"/);
+  assert.equal(C.MAX_COHORT_TEXT, 6000);
+});
+
+test("the headings of the two new tables on the page are the ones the summary uses", () => {
+  const headings = (id) => {
+    const table = html.slice(html.indexOf('<table id="' + id + '"'));
+    return [...table.slice(0, table.indexOf("</thead>")).matchAll(/<th scope="col">([^<]+)<\/th>/g)].map((m) => m[1]);
+  };
+  assert.deepEqual(headings("cohort-table"), Report.COHORT_HEADERS);
+  assert.deepEqual(headings("retention-table"), ["Measure", "How it is counted", "Value"]);
+});
+
+test("the new words the page builds never grade a figure", () => {
+  const inputs = [
+    Sample.EXAMPLE,
+    Object.assign({}, Sample.EXAMPLE, { expansion: "", nrr: "60" }),
+    Object.assign({}, Sample.EXAMPLE, { expansion: "", nrr: "140" }),
+    Object.assign({}, Sample.EXAMPLE, { nrr: "100" }),
+    Object.assign({}, Sample.EXAMPLE, { cohorts: "2026-01, 3, 0\n2026-02, 400, 399", asOf: "2026-06" }),
+  ];
+  inputs.forEach((input) => {
+    const result = C.compute(input);
+    const words = [Report.retentionNote(result, F), Report.retentionRows(result, F).map((row) => row.formula + " " + row.text).join(" "), Report.cohortNotes(result, F).join(" "), Report.buildSummary(result, F)].join(" ");
+    assert.doesNotMatch(words, /\b(good|bad|great|poor|strong|weak|healthy|unhealthy|excellent|too (high|low|long|short|small|few)|well done|warning|danger|best in class)\b/i);
+  });
+});
+
 // The docs.
 
 test("the README links the live demo and only known places", () => {
@@ -1144,6 +1438,20 @@ test("the README's example figures match a real run", () => {
   Report.worked(result, F).forEach((line) => assert.ok(readme.includes("- " + line), line));
   Report.definitions(result, F).forEach((line) => assert.ok(readme.includes("- " + line), line));
   Report.inputRows(result, F).forEach((cells) => assert.ok(readme.includes("| " + cells.join(" | ") + " |"), cells.join(" | ")));
+  Report.retentionRows(result, F).forEach((row) => assert.ok(readme.includes(`| ${row.label} | ${row.formula} | ${row.text} |`), row.label));
+  assert.ok(readme.includes("\n" + Report.retentionNote(result, F) + "\n"));
+  assert.ok(readme.includes("| " + Report.COHORT_HEADERS.join(" | ") + " |"));
+  Report.cohortRows(result, F).forEach((row) => assert.ok(readme.includes("| " + row.cells.join(" | ") + " |"), row.cells.join(" | ")));
+  Report.cohortNotes(result, F).forEach((line) => assert.ok(readme.includes("- " + line), line));
+  // The what-if in the README: net revenue retention typed in place of expansion.
+  const typed = C.compute(Object.assign({}, Sample.EXAMPLE, { expansion: "", nrr: "110" }));
+  assert.equal(F.percent(typed.expansionUsed), "44.74%");
+  assert.ok(readme.includes("expansion of 44.74% a year for the customers who stay: 110% / (1 - 24%) - 1."));
+  // The example's cohort lines in the usage section are lines of the example.
+  ["2025-07, 40, 30", "2025-09, 36, 29", "2026-03, 15, 14"].forEach((line) => {
+    assert.ok(Sample.EXAMPLE.cohorts.split("\n").includes(line), line);
+    assert.ok(readme.includes("\n" + line + "\n"), line);
+  });
 });
 
 test("the README defines every term the page shows, with its formula", () => {
@@ -1166,6 +1474,10 @@ test("the README defines every term the page shows, with its formula", () => {
     "| LTV, discounted |",
     "| LTV to CAC |",
     "| Break-even month |",
+    "| Net revenue retention for a year | (1 - yearly logo churn) x (1 + yearly expansion) |",
+    "| Expansion from a typed net revenue retention | net revenue retention / (1 - yearly logo churn) - 1 |",
+    "| Observed monthly churn of a cohort | 1 - (still active / customers at start)^(1 / months elapsed) |",
+    "| Observed monthly churn, all cohorts |",
   ].forEach((term) => assert.ok(section.includes(term), term));
   assert.ok(section.includes("1 - (1 - yearly churn)^(1/12)"));
   assert.ok(section.includes("(1 + yearly expansion)^(1/12) - 1"));
@@ -1177,6 +1489,14 @@ test("the README's limits match the code", () => {
   assert.ok(readme.includes(`${C.MAX_NAME} characters`));
   assert.ok(readme.includes(`${C.MAX_MONTHS} months`));
   assert.ok(readme.includes(`starts at ${C.DEFAULT_CAP}`));
+  assert.ok(readme.includes(`up to ${C.MAX_COHORTS} rows`));
+  assert.ok(readme.includes(`Up to ${C.MAX_COHORTS} rows`));
+  assert.ok(readme.includes(`${F.count(C.MAX_COHORT_TEXT)} characters`));
+  assert.ok(readme.includes(`fewer than ${C.SMALL_COHORT} customers`));
+  assert.ok(readme.includes(`0 to ${F.count(C.MAX_NRR)} percent a year`));
+  assert.ok(readme.includes(`${F.count(require("../share.js").MAX_LENGTH)} characters the page accepts`));
+  assert.match(readme, /Definitions vary: some count downgrades apart, some leave out customers who left, and some measure a different period\./);
+  assert.match(readme, /never from the device clock/);
 });
 
 test("the README gives the number of tests there are", () => {
@@ -1207,8 +1527,9 @@ test("SECURITY.md describes the link as it is: fixed keys, length limit and what
   const security = read("SECURITY.md");
   const Share = require("../share.js");
   assert.ok(security.includes(`no longer than ${F.count(Share.MAX_LENGTH)} characters`));
-  assert.ok(security.includes("a fixed list of fifteen keys"));
-  // Spend lines, currency and segments, and then the numbers and units listed in share.js.
-  assert.equal(3 + read("share.js").match(/^    \["[a-z]+", "[a-zA-Z]+"/gm).length, 15);
+  assert.ok(security.includes("a fixed list of eighteen keys"));
+  // Spend lines, currency, segments, cohort rows and their month, and then the numbers and units listed in share.js.
+  assert.equal(5 + read("share.js").match(/^    \["[a-z]+", "[a-zA-Z]+"/gm).length, 18);
+  assert.ok(security.includes(`at most ${Share.MAX_COHORTS} cohort rows`));
   assert.ok(security.includes("the names of your spend lines and segments"));
 });

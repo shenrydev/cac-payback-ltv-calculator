@@ -20,6 +20,7 @@
     churn: "24",
     churnUnit: "year",
     expansion: "5",
+    nrr: "",
     discount: "10",
     cap: "60",
     churnStep: "4",
@@ -29,6 +30,9 @@
       { name: "Sales led", spend: "330000", customers: "45", arpa: "900", churn: "15" },
       { name: "Partner", spend: "120000", customers: "15", arpa: "700", churn: "20" },
     ],
+    // Start month, customers at start, customers still active in the as of month.
+    cohorts: ["2025-07, 40, 30", "2025-09, 36, 29", "2025-11, 44, 38", "2026-01, 50, 45", "2026-03, 15, 14", "2026-05, 48, 47"].join("\n"),
+    asOf: "2026-06",
   };
 
   var api = { EXAMPLE: EXAMPLE };

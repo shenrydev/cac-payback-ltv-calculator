@@ -14,7 +14,7 @@ There is a short page about it at [seankhenry.com/tools/cac-payback-ltv-calculat
 
 ## Screenshot
 
-[![The results for the made-up example: the line "CAC $4,500. Paid back in 11.3 months on gross margin. Lifetime value $12,111, 2.7x CAC.", five figures, the four output buttons, the definitions in use, payback counted three ways, lifetime value counted three ways with the headline variant marked, and a line chart of the margin from one customer against CAC with the break-even month marked](screenshot.png)](https://shenrydev.github.io/cac-payback-ltv-calculator/)
+[![The results for the made-up example: the line "CAC $4,500. Paid back in 11.3 months on gross margin. Lifetime value $12,111, 2.7x CAC.", five figures, the four output buttons, the definitions in use, payback counted three ways, lifetime value counted three ways with the headline variant marked, logo churn beside net revenue retention of 79.8% a year with its formula, the cohort table with an observed churn of 2.3% a month beside the typed 2.26%, and a line chart of the margin from one customer against CAC with the break-even month marked](screenshot.png)](https://shenrydev.github.io/cac-payback-ltv-calculator/)
 
 The built-in example, with made-up numbers, at 1280 pixels wide.
 
@@ -28,12 +28,14 @@ The built-in example, with made-up numbers, at 1280 pixels wide.
 - **Lifetime value, margin based, with the formula shown:** not capped, capped, and discounted when you type a discount rate. The table marks which variant the headline uses.
 - **LTV to CAC:** the headline lifetime value divided by CAC.
 - **Optional expansion:** revenue growth per year for customers who stay. When expansion is as large as churn, lifetime value has no end, so the page says so and needs the cap, unless a discount rate outweighs the difference.
+- **Net revenue retention beside logo churn:** the page shows the net revenue retention for a year that your churn and expansion imply, with the formula. Or type a net revenue retention instead of expansion and the page works the expansion out, and shows the sum both ways. Typing both is refused in plain words.
+- **A cohort table to check the churn you typed:** paste one line per cohort (start month, customers at start, customers still active) and set the month the counts are as of. The page works out the monthly churn each cohort has had and the rate for all of them together, sets it beside the churn you typed, and offers a button to use the observed figure. A small cohort gets a note with its counts.
 - **A month by month curve:** the margin one customer has brought in by each month, against CAC, with the break-even month marked. The chart has a text description and a table with the same figures.
 - **A sensitivity table:** every figure again with churn and gross margin moved down and up by steps you set.
 - **Segments side by side:** up to 6 segments, such as a channel or a plan, each with its own spend, customers, revenue per account and churn.
 - **The arithmetic, with your numbers:** every step written out, so anyone can check it.
 - **No benchmarks and no targets:** the page never says whether a figure is good. Every number is your own.
-- **Copy summary as Markdown, Download results as CSV, Print:** for a doc, a sheet or a meeting. The example prints on three pages.
+- **Copy summary as Markdown, Download results as CSV, Print:** for a doc, a sheet or a meeting. The example prints on four pages.
 - **Copy link to these inputs:** a link that opens the page with the same inputs. It is only made when you press the button.
 - **Load an example and Clear:** try it with made-up numbers, then start again.
 - **Keyboard and screen reader friendly:** every field has a label, messages are announced, and wide tables scroll inside their own box. It works on a screen 360 pixels wide.
@@ -46,11 +48,29 @@ Open the [live demo](https://shenrydev.github.io/cac-payback-ltv-calculator/), o
 2. Type the new customers won, and a lag in months if your spend takes time to turn into wins.
 3. Type the average revenue per account, per month or per year, and the gross margin.
 4. Type logo churn, per month or per year.
-5. Optional: expansion per year, a discount rate per year, and a different cap on lifetime.
-6. Optional: steps for the sensitivity table, and segments.
+5. Optional: expansion per year or net revenue retention per year (one or the other), a discount rate per year, and a different cap on lifetime.
+6. Optional: steps for the sensitivity table, segments, and a cohort table with its as of month.
 7. Read the short answer and the definitions in use, then copy, download, print or share it.
 
 Numbers can be typed as `1200000`, `1,200,000`, `$1,200,000` or `24%`. A name can be up to 40 characters.
+
+### The cohort table
+
+One cohort per line: the month it started, the customers it started with, and how many of those are still active.
+
+```text
+2025-07, 40, 30
+2025-09, 36, 29
+2026-03, 15, 14
+```
+
+- The month is written as `YYYY-MM`. A full date such as `2026-03-01` is read as its month.
+- Commas, tabs, semicolons or spaces can sit between the three values, so a paste from a sheet works.
+- Counts are whole numbers with no commas inside them. Still active cannot be more than at start.
+- A first line with no digit in its first value is taken for a heading and skipped. Blank lines are skipped.
+- Up to 120 rows. A row that cannot be used is left out, and the page names it by line number.
+- Type the month the counts are as of in its own field, as `YYYY-MM`. The page never reads today's date, so the same table and month give the same figures on any day.
+- Nothing on the page changes until you press "Use the observed churn as the churn input". That types the observed rate into the churn field, per month.
 
 ## How this is worked out
 
@@ -73,6 +93,10 @@ Numbers can be typed as `1200000`, `1,200,000`, `$1,200,000` or `24%`. A name ca
 | LTV, capped | the expected margin of months 1 to N, added up |
 | LTV, discounted | the same sum, with month t divided by (1 + monthly discount rate)^(t - 1). With no cap: margin per month / (1 - (1 - monthly churn) x (1 + monthly expansion) / (1 + monthly discount rate)) |
 | LTV to CAC | the headline LTV / CAC |
+| Net revenue retention for a year | (1 - yearly logo churn) x (1 + yearly expansion) |
+| Expansion from a typed net revenue retention | net revenue retention / (1 - yearly logo churn) - 1 |
+| Observed monthly churn of a cohort | 1 - (still active / customers at start)^(1 / months elapsed) |
+| Observed monthly churn, all cohorts | the one rate c where customers at start x (1 - c)^(months elapsed), added up over the cohorts, equals the total still active |
 | Break-even month | the first month where the added up expected margin from one customer reaches CAC |
 
 - **CAC** counts only the lines you tick. "Fully loaded" usually means every line, pay and tools included. "Paid only" usually means media spend alone. The page does not pick for you. It shows which lines are in and what CAC would be with all of them.
@@ -84,6 +108,9 @@ Numbers can be typed as `1200000`, `1,200,000`, `$1,200,000` or `24%`. A name ca
 - **The headline LTV** uses every input you gave: the cap when there is one, and the discount rate when there is one. Month 1 is not discounted. The table lists each variant with its own LTV to CAC.
 - **The curve is not discounted**, so the break-even month is the same with or without a discount rate.
 - **When expansion is as large as churn**, each month is worth as much as the one before or more, and the sum has no end. The page shows no uncapped figure then and needs the cap. With the cap, it says the figure depends on the cap far more than usual. The discounted figure is the one exception: with no cap it still has an end when (1 - monthly churn) x (1 + monthly expansion) is below 1 + monthly discount rate, so the page shows it and says the figure without the discount has no end. At zero churn the same holds for any discount rate above zero.
+- **Net revenue retention (NRR)** is what a group of customers pays after a year, as a share of what the same group paid at the start, with the ones who left counted as zero. The exact formula here is (1 - yearly logo churn) x (1 + yearly expansion). The only loss it counts is customers who leave, and expansion applies to everyone who stays. Definitions vary: some count downgrades apart, some leave out customers who left, and some measure a different period. Check which one a figure from elsewhere uses before typing it.
+- **Typing NRR instead of expansion** turns it back with the same formula: yearly expansion = NRR / (1 - yearly logo churn) - 1. It can come out below zero, which means the customers who stay pay less over time, and the model carries that through. It is one or the other. With both typed, the page shows no lifetime value, no curve and no break-even month until one is cleared, and says why. A typed NRR is turned into expansion once, with the churn as typed. The sensitivity rows and the segments keep that expansion and change only churn.
+- **The cohort table** gives an observed churn. For one cohort it is the steady monthly rate that takes the customers at start down to the ones still active over the months elapsed. Months are counted from the cohort's start month to the as of month you set, never from the device clock. For all cohorts together it is the one monthly rate that, applied to each cohort for its own months, leaves the same total still active. The page finds it by halving the range from 0% to 100% until it settles. A cohort that started with fewer than 20 customers gets a note with its counts and what one customer more or fewer would do to its rate. That 20 is a round number picked for the note. It is not a statistical test, and the page makes no claim about what the counts prove.
 - **Sensitivity** moves churn in the unit you typed it in. A step that takes churn below 0 or above 100, or margin outside -100 to 100, leaves that row out and says so.
 - **Segments** use the same formulas on each row's own spend, customers, revenue and churn. A segment with no revenue or churn of its own uses the overall figure and is marked. Margin, expansion, discount rate and cap are the overall ones. A row left wholly empty is skipped.
 - **Edge cases:** with zero customers there is no CAC, and the page says why. At zero churn there is no end to the lifetime, so it needs the cap, apart from the discounted lifetime value described above. At 100% churn the lifetime is one month. With a gross margin of zero or below, the cost is never earned back and the page says "Never" and shows no month. When payback is not reached inside the cap, the page says so and shows no month. A discount rate of 0% changes nothing, and the page says that too.
@@ -119,6 +146,7 @@ Numbers can be typed as `1200000`, `1,200,000`, `$1,200,000` or `24%`. A name ca
 | Expansion | 5% a year |
 | Discount rate | 10% a year |
 | Cap on lifetime | 60 months |
+| Cohort table | 6 cohorts, counted as of 2026-06 |
 
 The sensitivity steps are 4 points of yearly churn and 5 points of gross margin.
 
@@ -129,6 +157,7 @@ The sensitivity steps are 4 points of yearly churn and 5 points of gross margin.
 - Payback is on gross margin: CAC / (revenue per account each month x gross margin). It ignores churn. The break-even month on the curve counts churn and expansion.
 - Churn is logo churn, the share of customers who leave. 24% a year is 2.26% a month, converted by compounding: 1 - (1 - 0.24)^(1/12). Dividing by 12 would give 2%, which is not the same thing.
 - Lifetime value is margin based: revenue x gross margin, added up over the expected lifetime. The headline figure is capped at 60 months and discounted at 10% a year.
+- Net revenue retention is (1 - yearly logo churn) x (1 + yearly expansion): 79.8% a year here. The only loss it counts is customers who leave. Definitions vary, so check which one a figure from elsewhere uses.
 
 ### Payback, three ways
 
@@ -147,6 +176,38 @@ The sensitivity steps are 4 points of yearly churn and 5 points of gross margin.
 | Capped at 60 months | $14,524 | 3.2x |  |
 | Capped at 60 months and discounted at 10% a year | $12,111 | 2.7x | Yes |
 
+### Logo churn and net revenue retention
+
+| Measure | How it is counted | Value |
+|---|---|---|
+| Logo churn for a year | As typed | 24% |
+| Logo retention for a year | 1 - yearly logo churn | 76% |
+| Expansion for a year | As typed | 5% |
+| Net revenue retention for a year | (1 - yearly logo churn) x (1 + yearly expansion) | 79.8% |
+
+Expansion of 5% a year with logo churn of 24% a year is net revenue retention of 79.8%: (1 - 24%) x (1 + 5%). Back the other way: 79.8% / (1 - 24%) - 1 = 5%.
+
+Clear the expansion and type 110% as net revenue retention instead, and the page works out expansion of 44.74% a year for the customers who stay: 110% / (1 - 24%) - 1.
+
+### Observed churn from the cohort table
+
+The example's cohort table, counted as of 2026-06. Like every number in the example, it is made up.
+
+| Cohort start | Months elapsed | At start | Still active | Left | Observed monthly churn | Same rate, yearly |
+|---|---|---|---|---|---|---|
+| 2025-07 | 11 | 40 | 30 | 10 | 2.58% | 26.94% |
+| 2025-09 | 9 | 36 | 29 | 7 | 2.37% | 25.05% |
+| 2025-11 | 7 | 44 | 38 | 6 | 2.07% | 22.22% |
+| 2026-01 | 5 | 50 | 45 | 5 | 2.09% | 22.34% |
+| 2026-03 | 3 | 15 | 14 | 1 | 2.27% | 24.12% |
+| 2026-05 | 1 | 48 | 47 | 1 | 2.08% | 22.33% |
+| All cohorts |  | 233 | 203 | 30 | 2.3% | 24.32% |
+
+- Each cohort's rate is 1 - (still active / customers at start)^(1 / months elapsed). Months are counted from the cohort's start month to 2026-06, the month you set. The page never reads today's date.
+- All cohorts together: the one monthly rate that, applied to each cohort for its own months, leaves the same 203 of 233 customers still active. That is 2.3% a month, which compounds to 24.32% a year. It treats churn as one steady rate, as the rest of this page does.
+- Typed logo churn: 2.26% a month (24% a year). Observed in the cohort table: 2.3% a month (24.32% a year). The figures on this page use the typed one.
+- Cohort 2026-03 is small: 15 customers at start, 14 still active after 3 months. One more or one fewer still active would make its rate 0% or 4.66% a month.
+
 ### The arithmetic
 
 - CAC = $540,000 / 120 customers = $4,500
@@ -157,6 +218,7 @@ The sensitivity steps are 4 points of yearly churn and 5 points of gross margin.
 - Monthly churn = 1 - (1 - 24%)^(1/12) = 2.26%
 - Expected lifetime with no cap = 1 / 2.26% = 44.2 months
 - Expected lifetime inside the cap = (1 - (1 - 2.26%)^60) / 2.26% = 33 months
+- Net revenue retention for a year = (1 - 24%) x (1 + 5%) = 79.8%
 - Monthly expansion = (1 + 5%)^(1/12) - 1 = 0.41%
 - Monthly discount rate = (1 + 10%)^(1/12) - 1 = 0.8%
 - LTV, not capped = $400 / (1 - (1 - 2.26%) x (1 + 0.41%)) = $21,473
@@ -215,6 +277,7 @@ Nothing you type is sent anywhere, and the browser enforces that.
 - The address bar does not change while you type. A link with your numbers is only built when you press "Copy link to these inputs".
 - The inputs in a link sit after the `#`, the part of an address a browser never sends to a server. When someone opens the link, the page reads the inputs and removes them from the address.
 - A link holds every input on the page, with the names of your spend lines and segments. Anyone you send it to can read them.
+- The cohort table travels in the link when the link stays inside the 8,000 characters the page accepts. When it would not fit, the link is made without the table, and the page says so when you copy it.
 
 Details and how to check it yourself are in [SECURITY.md](SECURITY.md).
 
@@ -224,6 +287,9 @@ Details and how to check it yourself are in [SECURITY.md](SECURITY.md).
 - There are no benchmarks and no targets in it. The page never says whether a figure is good, and the example's numbers are made up.
 - One churn rate stands in for every month of a customer's life. Real churn is often higher early and lower later, which this model cannot show.
 - Churn here is logo churn. It is not revenue churn. Expansion is typed apart from it and applies to every customer who stays.
+- Net revenue retention is defined more than one way. The one here has no downgrades apart from customers who leave, so a figure from a billing system may not match it. It can be 0 to 1,100 percent a year, and the expansion it stands for can be -100 to 1,000 percent.
+- The observed churn is two counts per cohort turned into one steady rate. It cannot see when in those months customers left, and a small cohort moves a lot with one customer. The page reports the counts and makes no claim about what they prove.
+- The cohort table can hold up to 120 rows and 6,000 characters. Months are whole months: a cohort that started in the as of month is left out, because no time has passed.
 - The lag is a label and an addition. The page does not move spend or customers between periods. You pick the right periods.
 - With a cap, every figure that uses it depends on it. The cap starts at 60 and can be 1 to 600 months. With no cap, the curve is counted over 600 months at most.
 - The break-even month is a whole month. The gross margin payback is not.
@@ -245,7 +311,7 @@ Needs Node 20 or newer. No install step.
 node --test
 ```
 
-There are 416 tests. They run on Linux and Windows on every push.
+There are 529 tests. They run on Linux and Windows on every push.
 
 ## Files
 
@@ -262,7 +328,7 @@ There are 416 tests. They run on Linux and Windows on every push.
 | `app.js` | Connects the fields to the math and writes the results |
 | `guard.js` | Keeps the page hidden if another site tries to embed it |
 | `style.css` | Styles, light and dark, and the print layout |
-| `test/ltv.test.js` | Tests for the math, with cases worked by hand and edge cases |
+| `test/ltv.test.js` | Tests for the math, with cases worked by hand and edge cases, net revenue retention and the cohort table |
 | `test/format.test.js` | Tests for money, percents, months and ratios |
 | `test/share.test.js` | Tests for the link, with hostile input |
 | `test/csv.test.js` | Tests for the CSV writer and the rows of the download |

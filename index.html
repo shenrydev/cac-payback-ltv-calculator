@@ -131,6 +131,16 @@
               <p class="error" id="expansion-error" hidden></p>
             </div>
             <div class="field">
+              <label for="nrr">Net revenue retention per year (%, optional)</label>
+              <input id="nrr" type="text" inputmode="decimal" maxlength="40" autocomplete="off" spellcheck="false" aria-describedby="nrr-help nrr-error" />
+              <p class="help" id="nrr-help">
+                What a group of customers pays after a year, as a percent of what the same group
+                paid at the start, with the ones who left counted as zero. Type this or expansion,
+                not both. The page turns it into expansion with the churn above.
+              </p>
+              <p class="error" id="nrr-error" hidden></p>
+            </div>
+            <div class="field">
               <label for="discount">Discount rate per year (%, optional)</label>
               <input id="discount" type="text" inputmode="decimal" maxlength="40" autocomplete="off" spellcheck="false" aria-describedby="discount-help discount-error" />
               <p class="help" id="discount-help">Makes money that arrives later count for less. Leave it empty to count every month in full.</p>
@@ -150,7 +160,7 @@
         </section>
 
         <section id="extras" class="panel no-print" aria-labelledby="extras-title">
-          <h2 id="extras-title">3. Sensitivity and segments (optional)</h2>
+          <h2 id="extras-title">3. Sensitivity, segments and cohorts (optional)</h2>
           <p class="body">
             Leave these empty to skip them. The steps are your own what-if, not a range anyone
             should expect.
@@ -178,6 +188,39 @@
           <div id="segments"></div>
           <div class="actions">
             <button type="button" id="add-segment" class="button">Add a segment</button>
+          </div>
+          <h3 id="cohorts-title">Cohort table</h3>
+          <p class="help">
+            To check the churn you typed against what happened, paste one cohort per line: the
+            month it started, the customers it started with, and how many of those are still
+            active. The page works out the monthly churn each cohort has had and shows it beside
+            the churn you typed. Nothing changes unless you press the button.
+          </p>
+          <div class="field">
+            <label for="cohorts">Cohorts, one per line: start month, customers at start, still active</label>
+            <textarea id="cohorts" rows="6" maxlength="6000" autocomplete="off" spellcheck="false" aria-describedby="cohorts-help cohorts-error"></textarea>
+            <p class="help" id="cohorts-help">
+              A line looks like 2026-01, 50, 45. The month is written as YYYY-MM. Commas, tabs,
+              semicolons or spaces can sit between the three values, so a paste from a sheet
+              works. Counts are whole numbers with no commas inside them. A heading line is
+              skipped. Up to 120 rows.
+            </p>
+            <p class="error" id="cohorts-error" hidden></p>
+          </div>
+          <div class="grid">
+            <div class="field">
+              <label for="asOf">The counts are as of (YYYY-MM)</label>
+              <input id="asOf" type="text" maxlength="40" autocomplete="off" spellcheck="false" aria-describedby="asOf-help asOf-error" />
+              <p class="help" id="asOf-help">
+                The month the still active counts were taken, such as 2026-06. You set it. The
+                page never reads today's date.
+              </p>
+              <p class="error" id="asOf-error" hidden></p>
+            </div>
+          </div>
+          <div class="actions">
+            <button type="button" id="use-observed" class="button">Use the observed churn as the churn input</button>
+            <span id="cohort-status" class="help" role="status"></span>
           </div>
         </section>
       </form>
@@ -231,7 +274,9 @@
           </div>
           <p class="help no-print" id="link-note">
             The link holds every input on this page, with the names of your spend lines and
-            segments. It is only made when you press the button.
+            segments. It is only made when you press the button. The cohort table travels in it
+            when the link stays short enough for the page to accept. When it does not, the page
+            says the link leaves the table out.
           </p>
           <div id="copy-box" class="copy-box no-print" hidden>
             <label for="copy-text" id="copy-box-label">Copy this text by hand</label>
@@ -269,6 +314,51 @@
               </thead>
               <tbody id="ltv-rows"></tbody>
             </table>
+          </div>
+
+          <div id="retention-results" hidden>
+            <h3 id="retention-title">Logo churn and net revenue retention</h3>
+            <p class="body" id="retention-note"></p>
+            <div class="table-wrap" tabindex="0" role="region" aria-labelledby="retention-title">
+              <table id="retention-table" class="figures" aria-labelledby="retention-title">
+                <thead>
+                  <tr>
+                    <th scope="col">Measure</th>
+                    <th scope="col">How it is counted</th>
+                    <th scope="col">Value</th>
+                  </tr>
+                </thead>
+                <tbody id="retention-rows"></tbody>
+              </table>
+            </div>
+            <p class="help">
+              Net revenue retention here is what a group of customers pays after a year, as a
+              share of what the same group paid at the start. The only loss this page counts is
+              customers who leave, and expansion applies to everyone who stays. Definitions vary:
+              some count downgrades apart, some leave out customers who left, and some measure a
+              different period. Check which one a figure from elsewhere uses before typing it.
+            </p>
+          </div>
+
+          <div id="cohort-results" hidden>
+            <h3 id="cohort-title">Observed churn from the cohort table</h3>
+            <div class="table-wrap" tabindex="0" role="region" aria-labelledby="cohort-title">
+              <table id="cohort-table" class="wide" aria-labelledby="cohort-title">
+                <thead>
+                  <tr>
+                    <th scope="col">Cohort start</th>
+                    <th scope="col">Months elapsed</th>
+                    <th scope="col">At start</th>
+                    <th scope="col">Still active</th>
+                    <th scope="col">Left</th>
+                    <th scope="col">Observed monthly churn</th>
+                    <th scope="col">Same rate, yearly</th>
+                  </tr>
+                </thead>
+                <tbody id="cohort-rows"></tbody>
+              </table>
+            </div>
+            <ul class="plain" id="cohort-notes"></ul>
           </div>
 
           <h3 id="chart-title">Margin from one customer, month by month, against CAC</h3>
@@ -360,6 +450,8 @@
           <li><strong>LTV to CAC</strong> = the headline LTV / CAC.</li>
           <li><strong>Break-even month</strong>: the first month where the added up expected margin from one customer reaches CAC. It counts churn and expansion and is not discounted. If that never happens inside the cap, the page says so and shows no month.</li>
           <li><strong>When expansion is as large as churn</strong>, each month is worth as much as the one before or more, so the sum has no end. The page gives no uncapped figure then, and needs a cap. The one exception is the discounted figure: with no cap it still has an end when (1 - monthly churn) x (1 + monthly expansion) is below 1 + monthly discount rate, and the page shows it.</li>
+          <li><strong>Net revenue retention for a year</strong> = (1 - yearly logo churn) x (1 + yearly expansion). Typed instead of expansion, it is turned back: yearly expansion = net revenue retention / (1 - yearly logo churn) - 1. That can come out below zero, which means the customers who stay pay less over time. Typing both is refused, and lifetime value and the curve wait until one is cleared.</li>
+          <li><strong>Observed churn of a cohort</strong> = 1 - (still active / customers at start)^(1 / months elapsed), with months counted from the cohort's start month to the as of month you set. For all cohorts together it is the one monthly rate that, applied to each cohort for its own months, leaves the same total still active. A cohort that started with fewer than 20 customers gets a note with its counts. That 20 is a round number, not a statistical test.</li>
           <li><strong>Sensitivity</strong>: every figure again, with churn and gross margin each moved down and up by your step.</li>
           <li><strong>Segments</strong>: the same formulas on each row's own spend, customers, revenue and churn.</li>
         </ul>
@@ -374,6 +466,8 @@
           <li>Churn here is logo churn: customers who leave. It is not revenue churn, and expansion is typed apart from it.</li>
           <li>The lag is a label and an addition. The page does not move spend or customers between periods. You pick the right periods.</li>
           <li>With a cap, every figure depends on the cap. With expansion as large as churn, it depends on little else.</li>
+          <li>Net revenue retention is defined more than one way. The one here has no downgrades apart from customers who leave, so a figure from a billing system may not match it.</li>
+          <li>The observed churn is two counts per cohort turned into one steady rate. It cannot see when in those months customers left, and a small cohort moves a lot with one customer. The page reports the counts and makes no claim about what they prove.</li>
           <li>Segments are not checked against the totals. Their spend and customers do not have to add up to the figures above.</li>
           <li>Five currencies are offered. The currency changes the sign shown and nothing else. Nothing is converted.</li>
           <li>Nothing is saved. Close or reload the page and the numbers are gone, unless you copied a link or downloaded a file.</li>

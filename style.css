@@ -437,6 +437,12 @@ tr.marked td {
   font-weight: 600;
 }
 
+/* The last row of the cohort table, for all cohorts together. */
+tr.total th,
+tr.total td {
+  font-weight: 650;
+}
+
 /* The curve. Every coordinate is an SVG attribute, and the words sit
    beside the drawing as plain text. */
 .curve-chart {

@@ -763,3 +763,337 @@ test("the discounted closed form with no cap matches the series added up, across
   }
   assert.ok(checked > 60);
 });
+
+// Net revenue retention.
+
+const yearly = (changes) => C.compute(simple(Object.assign({ churn: "20", churnUnit: "year" }, changes || {})));
+
+test("net revenue retention is logo retention times one plus expansion, by hand", () => {
+  // 20% yearly churn and 10% expansion: 0.8 x 1.1 = 0.88.
+  const result = yearly({ expansion: "10" });
+  near(result.nrr, 0.88, 1e-12);
+  assert.equal(result.expansionFrom, "typed");
+  assert.equal(result.expansionUsed, 10);
+  assert.equal(result.nrrTyped, null);
+});
+
+test("with no expansion typed, net revenue retention is logo retention", () => {
+  const result = yearly();
+  near(result.nrr, 0.8, 1e-12);
+  assert.equal(result.expansionFrom, "none");
+  assert.equal(result.growth, null);
+  // A monthly churn of 5% is 1 - 0.95^12 = 45.96% a year, so 54.04% stay.
+  near(C.compute(simple()).nrr, Math.pow(0.95, 12), 1e-12);
+});
+
+test("a typed net revenue retention is turned into expansion, by hand", () => {
+  // 110% with 20% yearly churn: 1.1 / 0.8 - 1 = 0.375.
+  const result = yearly({ nrr: "110" });
+  assert.equal(result.expansionFrom, "nrr");
+  near(result.expansionUsed, 37.5, 1e-9);
+  near(result.growth, Math.pow(1.375, 1 / 12) - 1, 1e-12);
+  assert.equal(result.nrr, 1.1);
+  assert.equal(result.expansion, null, "the expansion field itself stays empty");
+  assert.equal(result.errors.nrr, "");
+});
+
+test("typing net revenue retention gives the same figures as typing the expansion it stands for", () => {
+  const byNrr = yearly({ nrr: "110", cap: "60", discount: "10" }).main;
+  const byExpansion = yearly({ expansion: "37.5", cap: "60", discount: "10" }).main;
+  ["ltv", "ltvCapped", "ltvDiscounted", "ratio"].forEach((key) => near(byNrr[key], byExpansion[key], 1e-6));
+  assert.equal(byNrr.breakEven, byExpansion.breakEven);
+  // And the other way: the retention the page shows for an expansion gives that expansion back.
+  const shown = yearly({ expansion: "12.5" });
+  const back = yearly({ nrr: String(shown.nrr * 100) });
+  near(back.expansionUsed, 12.5, 1e-6);
+});
+
+test("net revenue retention below logo retention means expansion below zero", () => {
+  // 72% with 20% yearly churn: 0.72 / 0.8 - 1 = -0.1.
+  const result = yearly({ nrr: "72" });
+  near(result.expansionUsed, -10, 1e-9);
+  assert.ok(result.growth < 0);
+  // Each month is worth less than churn alone would leave, so lifetime value is below the plain figure.
+  assert.ok(result.main.ltvUncapped < yearly().main.ltvUncapped);
+  assert.ok(result.main.ltvUncapped > 0);
+});
+
+test("net revenue retention of zero leaves the first month only", () => {
+  const result = yearly({ nrr: "0" });
+  assert.equal(result.expansionUsed, -100);
+  assert.equal(result.growth, -1);
+  assert.equal(result.main.ltvUncapped, 50);
+  assert.deepEqual(result.main.curve.slice(0, 4), [0, 50, 50, 50]);
+  assert.equal(yearly({ nrr: "0", cap: "24" }).main.ltvCapped, 50);
+});
+
+test("typing both expansion and net revenue retention is refused, and nothing that needs expansion is shown", () => {
+  const result = yearly({ expansion: "10", nrr: "88", cap: "60", discount: "5" });
+  assert.equal(result.expansionFrom, "both");
+  assert.equal(result.expansionUsed, null);
+  assert.equal(result.nrr, null);
+  assert.equal(result.errors.expansion, "Net revenue retention is typed too. Clear one of the two.");
+  assert.equal(result.errors.nrr, "Expansion is typed too. Clear one of the two.");
+  const m = result.main;
+  assert.equal(m.blocked, true);
+  ["ltv", "ltvUncapped", "ltvCapped", "ltvDiscounted", "ratio", "breakEven", "curve"].forEach((key) => assert.equal(m[key], null, key));
+  assert.match(m.ltvReason, /^Expansion and net revenue retention are both typed\./);
+  assert.equal(m.ltvKind, "discounted");
+  // What does not need expansion is still worked out.
+  assert.equal(m.cac, 600);
+  assert.equal(m.paybackMargin, 12);
+  assert.ok(m.lifetime > 0);
+  // Even when the two agree, it is one or the other.
+  assert.equal(yearly({ expansion: "10", nrr: "88" }).main.blocked, true);
+});
+
+test("the refusal reaches the sensitivity rows and the segments too", () => {
+  const result = yearly({ expansion: "10", nrr: "88", churnStep: "5", segments: [{ name: "A", spend: "100", customers: "1", arpa: "", churn: "" }] });
+  assert.equal(result.sensitivity.rows.length, 3);
+  result.sensitivity.rows.forEach((row) => assert.equal(row.metrics.ltv, null));
+  assert.equal(result.segments[0].metrics.blocked, true);
+  assert.equal(result.segments[0].metrics.cac, 100);
+});
+
+test("net revenue retention with no churn typed waits for the churn", () => {
+  const result = C.compute(simple({ churn: "", nrr: "110" }));
+  assert.equal(result.nrr, null);
+  assert.equal(result.growth, null);
+  assert.equal(result.expansionFrom, "nrr");
+  assert.equal(result.errors.nrr, "");
+});
+
+test("net revenue retention at full churn, or one that needs too much expansion, is not used and says why", () => {
+  const full = C.compute(simple({ churn: "100", nrr: "50" }));
+  assert.equal(full.expansionFrom, "unusable");
+  assert.equal(full.errors.nrr, "At 100% churn nobody stays, so this says nothing about expansion. It is not used.");
+  assert.equal(full.growth, null);
+  assert.equal(full.nrr, null);
+  // 1,100% with 50% yearly churn would be 11 / 0.5 - 1 = 2,100% expansion.
+  const steep = C.compute(simple({ churn: "50", churnUnit: "year", nrr: "1100" }));
+  assert.equal(steep.expansionFrom, "unusable");
+  assert.match(steep.errors.nrr, /expansion above 1,000% a year/);
+  // At the edge it is taken: 1,100% with no churn is exactly 1,000% expansion.
+  const edge = C.compute(simple({ churn: "0", nrr: "1100", cap: "12" }));
+  assert.equal(edge.expansionUsed, 1000);
+});
+
+test("a net revenue retention that is not a number in range is treated as blank, with a message", () => {
+  for (const text of ["-5", "1100.1", "lots", "1e3"]) {
+    const result = yearly({ nrr: text });
+    assert.equal(result.nrrTyped, null, text);
+    assert.equal(result.errors.nrr, "Use a percent from 0 to 1,100.", text);
+    assert.equal(result.expansionFrom, "none", text);
+  }
+  assert.equal(yearly({ nrr: "110%" }).nrrTyped, 110);
+});
+
+test("the sensitivity rows and segments keep the expansion worked out from the typed churn", () => {
+  const result = yearly({ nrr: "110", churnStep: "5", cap: "60" });
+  const growth = Math.pow(1.375, 1 / 12) - 1;
+  result.sensitivity.rows.forEach((row) => {
+    const alone = C.metrics({ spend: 600, customers: 1, arpa: 100, margin: 50, churn: C.monthlyChurn(row.churn / 100), growth, discount: null, cap: 60, blocked: "" });
+    near(row.metrics.ltv, alone.ltv, 1e-6);
+  });
+});
+
+// The cohort table.
+
+const cohorts = (text, asOf) => C.readCohorts(text, asOf === undefined ? "2026-06" : asOf);
+
+test("one cohort, by hand: 100 down to 81 in two months is 10% a month", () => {
+  const read = cohorts("2026-04, 100, 81");
+  assert.equal(read.rows.length, 1);
+  const row = read.rows[0];
+  assert.equal(row.start, "2026-04");
+  assert.equal(row.months, 2);
+  assert.equal(row.left, 19);
+  near(row.churn, 0.1, 1e-12);
+  // 1 - 0.9^12 = 0.7176.
+  near(row.annual, 0.7176, 1e-4);
+  near(read.overall.churn, 0.1, 1e-9);
+  assert.equal(read.overall.percent, "10");
+  assert.equal(read.asOf, "2026-06");
+  assert.deepEqual(read.problems, []);
+});
+
+test("months are counted from the start month to the as of month, across a year end", () => {
+  assert.equal(cohorts("2025-11, 10, 10", "2026-02").rows[0].months, 3);
+  assert.equal(cohorts("2024-06, 10, 10", "2026-06").rows[0].months, 24);
+  assert.equal(cohorts("2026-05, 10, 10").rows[0].months, 1);
+});
+
+test("all cohorts together: one rate that leaves the same total still active, by hand", () => {
+  // Both at 10% a month: 100 x 0.9^2 + 1000 x 0.9^3 = 81 + 729.
+  near(cohorts("2026-04, 100, 81\n2026-03, 1000, 729").overall.churn, 0.1, 1e-9);
+  // One month each, 100 to 50 and 100 to 100: 200 x (1 - c) = 150, so c = 25%.
+  const mixed = cohorts("2026-05, 100, 50\n2026-05, 100, 100");
+  near(mixed.overall.churn, 0.25, 1e-9);
+  assert.equal(mixed.overall.atStart, 200);
+  assert.equal(mixed.overall.active, 150);
+  assert.equal(mixed.overall.left, 50);
+  assert.equal(mixed.overall.cohorts, 2);
+  // 100 to 64 in two months and 100 to 80 in one are both 20% a month.
+  near(cohorts("2026-04, 100, 64\n2026-05, 100, 80").overall.churn, 0.2, 1e-9);
+});
+
+test("the rate for all cohorts does leave the same total still active", () => {
+  const read = C.readCohorts(require("../sample.js").EXAMPLE.cohorts, "2026-06");
+  const left = read.rows.reduce((sum, row) => sum + row.atStart * Math.pow(1 - read.overall.churn, row.months), 0);
+  near(left, read.overall.active, 1e-6);
+  assert.equal(read.overall.active, 203);
+  // It sits between the lowest and the highest cohort rate.
+  const rates = read.rows.map((row) => row.churn);
+  assert.ok(read.overall.churn > Math.min(...rates) && read.overall.churn < Math.max(...rates));
+});
+
+test("nobody left and everybody left are 0% and 100%, with no odd numbers", () => {
+  const kept = cohorts("2026-01, 40, 40\n2026-02, 7, 7");
+  assert.equal(kept.overall.churn, 0);
+  assert.equal(kept.rows[0].churn, 0);
+  assert.equal(kept.overall.percent, "0");
+  const lost = cohorts("2026-01, 40, 0\n2026-02, 7, 0");
+  assert.equal(lost.overall.churn, 1);
+  assert.equal(lost.rows[0].churn, 1);
+  assert.equal(lost.rows[0].annual, 1);
+  assert.equal(lost.overall.percent, "100");
+  const part = cohorts("2026-01, 40, 0\n2026-02, 7, 7");
+  assert.ok(part.overall.churn > 0 && part.overall.churn < 1);
+  [kept, lost, part].forEach((read) => assert.doesNotMatch(JSON.stringify(read), /NaN|Infinity|null,"churn"/));
+});
+
+test("commas, tabs, semicolons and spaces all separate the three values, and a full date is read as its month", () => {
+  const expected = cohorts("2026-01, 50, 45").rows;
+  for (const line of ["2026-01,50,45", "2026-01\t50\t45", "2026-01; 50; 45", "2026-01 50 45", "  2026-01 ,  50 ,45  ", "2026-01-01, 50, 45", "2026-01-31\t50\t45"]) {
+    assert.deepEqual(cohorts(line).rows, expected, JSON.stringify(line));
+  }
+});
+
+test("a heading line and blank lines are skipped, and line numbers count every line", () => {
+  const read = cohorts("Start month, At start, Still active\n\n2026-01, 50, 45\n\nnot a row\n2026-02, 10, 9");
+  assert.deepEqual(read.rows.map((row) => [row.line, row.start]), [[3, "2026-01"], [6, "2026-02"]]);
+  assert.deepEqual(read.problems, ["Line 5: cannot be read. Use a month as YYYY-MM, then two whole numbers with no commas inside them."]);
+  // Only the first line can be a heading.
+  assert.equal(cohorts("2026-01, 50, 45\nStart, a, b").problems.length, 1);
+});
+
+test("a row that cannot be used is left out with a plain reason", () => {
+  const read = cohorts(["2026-01, 50, 51", "2026-02, 0, 0", "2026-07, 10, 9", "2026-06, 10, 9", "2026-13, 10, 9", "2026-01, 1,200, 900", "2026-01, 50", "2026-01, 5.5, 5", "2026-01, -5, 1", "2026-01, 12345678901, 1", "2026-03, 20, 18"].join("\n"));
+  assert.deepEqual(read.rows.map((row) => row.start), ["2026-03"]);
+  assert.deepEqual(read.problems, [
+    "Line 1: more customers are still active than there were at the start.",
+    "Line 2: customers at start must be from 1 to 1,000,000,000.",
+    "Line 5: cannot be read. Use a month as YYYY-MM, then two whole numbers with no commas inside them.",
+    "Line 6: cannot be read. Use a month as YYYY-MM, then two whole numbers with no commas inside them.",
+    "Line 7: cannot be read. Use a month as YYYY-MM, then two whole numbers with no commas inside them.",
+    "Line 8: cannot be read. Use a month as YYYY-MM, then two whole numbers with no commas inside them.",
+    "Line 9: cannot be read. Use a month as YYYY-MM, then two whole numbers with no commas inside them.",
+    "Line 10: cannot be read. Use a month as YYYY-MM, then two whole numbers with no commas inside them.",
+    "Line 3: the cohort starts after the as of month.",
+    "Line 4: the cohort starts in the as of month, so no time has passed.",
+  ]);
+  assert.equal(read.overall.cohorts, 1);
+});
+
+test("the as of month comes from the user: blank or malformed, there is no rate at all", () => {
+  const blank = cohorts("2026-01, 50, 45", "");
+  assert.deepEqual(blank.rows, []);
+  assert.equal(blank.overall, null);
+  assert.equal(blank.typed, true);
+  assert.equal(blank.asOfError, "Type the month the counts are as of, written as YYYY-MM. The page never reads today's date.");
+  for (const text of ["June 2026", "2026", "2026-6", "06/2026", "2026-00", "today", "now", "<b>"]) {
+    const read = cohorts("2026-01, 50, 45", text);
+    assert.equal(read.asOfError, "Use a month written as YYYY-MM, such as 2026-06.", text);
+    assert.equal(read.overall, null, text);
+  }
+  assert.equal(cohorts("2026-01, 50, 45", " 2026-06 ").rows.length, 1);
+  assert.equal(cohorts("2026-01, 50, 45", "2026-06-30").asOf, "2026-06");
+  // With no table, an empty as of month is not an error.
+  assert.equal(cohorts("", "").asOfError, "");
+  assert.equal(cohorts("", "").typed, false);
+});
+
+test("the same table with a later as of month gives a lower rate, so the month matters", () => {
+  const early = cohorts("2026-01, 100, 80", "2026-03").rows[0].churn;
+  const late = cohorts("2026-01, 100, 80", "2026-11").rows[0].churn;
+  assert.ok(late < early);
+  near(early, 1 - Math.sqrt(0.8), 1e-12);
+});
+
+test("at most 120 rows are used, and the page says how many were left out", () => {
+  const line = (index) => "20" + String(10 + Math.floor(index / 12)) + "-" + String(101 + (index % 12)).slice(1) + ", 100, 90";
+  const full = cohorts(Array.from({ length: 120 }, (_, index) => line(index)).join("\n"), "2099-01");
+  assert.equal(full.rows.length, 120);
+  assert.equal(full.rows[119].start, "2019-12");
+  assert.deepEqual(full.problems, []);
+  const more = cohorts("Start, At start, Active\n" + Array.from({ length: 123 }, (_, index) => line(index)).join("\n"), "2099-01");
+  assert.equal(more.rows.length, 120);
+  assert.equal(more.extra, 3);
+  assert.deepEqual(more.problems, ["Only the first 120 rows are used. 3 more rows were left out."]);
+  assert.deepEqual(cohorts(Array.from({ length: 121 }, (_, index) => line(index)).join("\n"), "2099-01").problems, ["Only the first 120 rows are used. 1 more row was left out."]);
+  assert.equal(C.MAX_COHORTS, 120);
+  // A full table in the widest form the page writes fits in the text the page keeps.
+  const widest = Array.from({ length: 120 }, () => "2026-01, 1000000000, 1000000000").join("\n");
+  assert.ok(widest.length <= C.MAX_COHORT_TEXT);
+});
+
+test("a cohort that started with fewer than 20 customers is marked small, with the rate one customer either way", () => {
+  const read = cohorts("2026-03, 19, 18\n2026-03, 20, 18\n2026-03, 5, 5\n2026-03, 5, 0");
+  assert.deepEqual(read.rows.map((row) => row.small), [true, false, true, true]);
+  // 19 to 18 in three months. One more still active is nobody lost. One fewer is 17 of 19.
+  assert.equal(read.rows[0].churnLow, 0);
+  near(read.rows[0].churnHigh, 1 - Math.pow(17 / 19, 1 / 3), 1e-12);
+  // The ends do not go past what is possible.
+  assert.equal(read.rows[2].churnLow, 0);
+  assert.equal(read.rows[3].churnHigh, 1);
+  assert.equal(C.SMALL_COHORT, 20);
+});
+
+test("hostile text in the cohort table is data: it is never run, never echoed, and never breaks the reader", () => {
+  const hostile = [
+    "<script>alert(1)</script>, 1, 1",
+    "=HYPERLINK(\"http://bad.example\"), 5, 5",
+    "__proto__, 1, 1",
+    "2026-01, 1e3, 1",
+    "2026-01, 0x10, 1",
+    "2026-01, 10, 9, extra",
+    "2026-01," + "9".repeat(400) + ",1",
+    "\u202e2026-01, 10, 9",
+    "2026-01, \u0661\u0660, 9",
+    "constructor, toString, valueOf",
+  ].join("\n");
+  const read = cohorts(hostile);
+  assert.deepEqual(read.rows, []);
+  assert.equal(read.overall, null);
+  assert.equal(read.problems.length, 10);
+  read.problems.forEach((problem, index) => {
+    assert.equal(problem, "Line " + (index + 1) + ": cannot be read. Use a month as YYYY-MM, then two whole numbers with no commas inside them.");
+  });
+  assert.doesNotMatch(JSON.stringify(read), /script|HYPERLINK|proto|bad\.example/);
+  const result = C.compute(simple({ cohorts: hostile, asOf: "2026-06" }));
+  assert.doesNotMatch(result.errors.cohorts, /script|HYPERLINK|proto/);
+  assert.match(result.errors.cohorts, /^Line 1: cannot be read\..* And 6 more\.$/);
+  assert.equal({}.polluted, undefined);
+});
+
+test("the pasted table is kept as text, with line breaks made alike and cut to a fixed length", () => {
+  assert.equal(C.normalize({ cohorts: "2026-01, 5, 5\r\n2026-02, 6, 6\r2026-03, 7, 7" }).cohorts, "2026-01, 5, 5\n2026-02, 6, 6\n2026-03, 7, 7");
+  assert.equal(C.normalize({ cohorts: "a\u0000b\u0007c\td" }).cohorts, "abc\td");
+  assert.equal(C.normalize({ cohorts: "x".repeat(9000) }).cohorts.length, C.MAX_COHORT_TEXT);
+  for (const value of [undefined, null, 5, {}, ["2026-01, 5, 5"]]) assert.equal(C.normalize({ cohorts: value }).cohorts, "");
+  assert.equal(C.normalize({ asOf: "2".repeat(90) }).asOf.length, C.MAX_TEXT);
+  assert.equal(C.emptyState().cohorts, "");
+  assert.equal(C.emptyState().asOf, "");
+  assert.equal(C.emptyState().nrr, "");
+});
+
+test("the cohort table changes no figure on the page until its rate is typed into the churn field", () => {
+  const without = C.compute(simple());
+  const withTable = C.compute(simple({ cohorts: "2026-01, 100, 50", asOf: "2026-06" }));
+  assert.deepEqual(withTable.main, without.main);
+  assert.equal(withTable.churn, 0.05);
+  assert.ok(withTable.cohorts.overall.churn > 0.05);
+  // Typing the observed figure in gives that churn.
+  const used = C.compute(simple({ churn: withTable.cohorts.overall.percent, churnUnit: "month" }));
+  near(used.churn, withTable.cohorts.overall.churn, 1e-6);
+});
