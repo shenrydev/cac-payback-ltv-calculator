@@ -1,0 +1,546 @@
+// The math: customer acquisition cost, payback, expected lifetime and
+// lifetime value, with every definition spelled out. Pure: text and numbers
+// in, numbers and plain sentences out. No DOM, no network, no clock.
+//
+// The model, per customer, month by month:
+//   month 1 is paid in full. After each month a share of customers leaves
+//   (monthly churn c), and the revenue of those who stay grows by the monthly
+//   expansion g. So the expected margin in month t is
+//     m x ((1 - c) x (1 + g))^(t - 1)        with m = revenue x gross margin.
+//   The discounted variant divides month t by (1 + d)^(t - 1).
+// Every figure the page shows is a sum of that series, in closed form.
+(function (root) {
+  "use strict";
+
+  var MAX_MONEY = 1e12;
+  var MAX_CUSTOMERS = 1e9;
+  // The most months the curve is ever counted over, and the largest cap.
+  var MAX_MONTHS = 600;
+  var MAX_LAG = 120;
+  var MAX_RATE = 1000;
+  var MIN_MARGIN = -100;
+  var MAX_LINES = 8;
+  var MAX_SEGMENTS = 6;
+  var MAX_NAME = 40;
+  var MAX_TEXT = 40;
+  // The cap the page starts with. It is a starting value to change, not advice.
+  var DEFAULT_CAP = "60";
+  var DEFAULT_LINE = "Sales and marketing spend";
+  var CURRENCIES = ["USD", "EUR", "GBP", "CAD", "AUD"];
+
+  function isNumber(value) {
+    return typeof value === "number" && isFinite(value);
+  }
+
+  // A typed number. Returns null for a blank, NaN for text that is not a
+  // plain number, and the number otherwise. A currency sign in front, a
+  // percent sign behind and commas between thousands are allowed.
+  function parseNumber(value) {
+    if (isNumber(value)) return value;
+    if (typeof value !== "string") return null;
+    var text = value.trim();
+    if (text === "") return null;
+    if (text.length > MAX_TEXT) return NaN;
+    var sign = "";
+    if (text.charAt(0) === "-") {
+      sign = "-";
+      text = text.slice(1).trim();
+    }
+    text = text.replace(/^(CA\$|A\$|\$|\u20ac|\u00a3)\s?/, "").replace(/\s?%$/, "");
+    if (/^\d{1,3}(,\d{3})+(\.\d*)?$/.test(text)) text = text.replace(/,/g, "");
+    if (!/^(\d+(\.\d*)?|\.\d+)$/.test(text)) return NaN;
+    var number = Number(sign + text);
+    return isFinite(number) ? number : NaN;
+  }
+
+  // Checks one typed number against its range.
+  // Returns { value: number or null, error: "" or a sentence }.
+  function readField(text, min, max, message) {
+    var value = parseNumber(text);
+    if (value === null) return { value: null, error: "" };
+    if (isNaN(value) || value < min || value > max) return { value: null, error: message };
+    return { value: value, error: "" };
+  }
+
+  var MONEY_ERROR = "Use a number from 0 to 1,000,000,000,000.";
+  var PERCENT_ERROR = "Use a percent from 0 to 100.";
+
+  function cleanText(value, limit) {
+    var text = typeof value === "string" ? value : isNumber(value) ? String(value) : "";
+    return text.length > limit ? text.slice(0, limit) : text;
+  }
+
+  // A typed name, made one line and cut to a fixed length.
+  function cleanName(value) {
+    var text = typeof value === "string" ? value : "";
+    text = text.replace(/[\u0000-\u001f\u007f\u0085\u2028\u2029]+/g, " ").replace(/\s+/g, " ").trim();
+    if (text.length > MAX_NAME) {
+      text = text.slice(0, MAX_NAME);
+      var last = text.charCodeAt(text.length - 1);
+      if (last >= 0xd800 && last <= 0xdbff) text = text.slice(0, -1);
+      text = text.trim();
+    }
+    return text;
+  }
+
+  function unit(value) {
+    return value === "year" ? "year" : "month";
+  }
+
+  function emptyState() {
+    return {
+      currency: "USD",
+      lines: [{ name: DEFAULT_LINE, amount: "", included: true }],
+      customers: "",
+      lag: "",
+      arpa: "",
+      arpaUnit: "month",
+      margin: "",
+      churn: "",
+      churnUnit: "month",
+      expansion: "",
+      discount: "",
+      cap: DEFAULT_CAP,
+      churnStep: "",
+      marginStep: "",
+      segments: [],
+    };
+  }
+
+  // Makes any object into a well formed set of inputs: every value a short
+  // string, every list within its limit, every choice from its fixed list.
+  function normalize(input) {
+    var source = input && typeof input === "object" ? input : {};
+    var state = emptyState();
+    if (CURRENCIES.indexOf(source.currency) !== -1) state.currency = source.currency;
+    ["customers", "lag", "arpa", "margin", "churn", "expansion", "discount", "churnStep", "marginStep"].forEach(function (key) {
+      state[key] = cleanText(source[key], MAX_TEXT);
+    });
+    state.cap = source.cap === undefined ? DEFAULT_CAP : cleanText(source.cap, MAX_TEXT);
+    state.arpaUnit = unit(source.arpaUnit);
+    state.churnUnit = unit(source.churnUnit);
+    if (Array.isArray(source.lines) && source.lines.length > 0) {
+      state.lines = source.lines.slice(0, MAX_LINES).map(function (line) {
+        var item = line && typeof line === "object" ? line : {};
+        return { name: cleanName(item.name), amount: cleanText(item.amount, MAX_TEXT), included: item.included !== false };
+      });
+    }
+    if (Array.isArray(source.segments)) {
+      state.segments = source.segments.slice(0, MAX_SEGMENTS).map(function (segment) {
+        var item = segment && typeof segment === "object" ? segment : {};
+        return {
+          name: cleanName(item.name),
+          spend: cleanText(item.spend, MAX_TEXT),
+          customers: cleanText(item.customers, MAX_TEXT),
+          arpa: cleanText(item.arpa, MAX_TEXT),
+          churn: cleanText(item.churn, MAX_TEXT),
+        };
+      });
+    }
+    return state;
+  }
+
+  // A yearly rate as the monthly rate that compounds to it.
+  // Churn: 1 - (1 - a)^(1/12). Growth and discount: (1 + a)^(1/12) - 1.
+  function monthlyChurn(annual) {
+    return 1 - Math.pow(1 - annual, 1 / 12);
+  }
+
+  function annualChurn(monthly) {
+    return 1 - Math.pow(1 - monthly, 12);
+  }
+
+  function monthlyGrowth(annual) {
+    return Math.pow(1 + annual, 1 / 12) - 1;
+  }
+
+  // 1 + q + q^2 + ... for n terms.
+  function geometric(q, n) {
+    if (Math.abs(q - 1) < 1e-12) return n;
+    return (1 - Math.pow(q, n)) / (1 - q);
+  }
+
+  var NO_CUSTOMERS = "No customers were won, so there is nothing to divide the spend by.";
+  var NO_MARGIN = "Margin per account is zero or below, so the cost is never earned back.";
+  var NO_REVENUE = "Revenue per account is zero, so the cost is never earned back.";
+  var UNBOUNDED_CHURN = "Churn is zero, so the lifetime has no end. Set a cap on lifetime to get a figure.";
+  var UNBOUNDED_GROWTH =
+    "Expansion is as large as churn or larger, so lifetime value grows without bound. Set a cap on lifetime to get a figure.";
+  var ZERO_CAC = "CAC is zero, so there is no ratio.";
+
+  // Every figure for one set of numbers. Any of them may be null, which
+  // means not typed yet.
+  //   spend, customers           what was spent and how many were won
+  //   arpa                       revenue per account per month
+  //   margin                     gross margin, in percent
+  //   churn, growth, discount    monthly rates as fractions (discount may be null)
+  //   cap                        whole months, or null for no cap
+  // A figure that cannot be worked out is null and comes with a reason, which
+  // is "" when a number is simply missing.
+  function metrics(p) {
+    var out = {
+      cac: null,
+      cacReason: "",
+      marginMonthly: null,
+      paybackMargin: null,
+      paybackMarginReason: "",
+      paybackMarginPastCap: false,
+      paybackRevenue: null,
+      paybackRevenueReason: "",
+      paybackRevenuePastCap: false,
+      lifetimeUncapped: null,
+      lifetimeCapped: null,
+      lifetime: null,
+      lifetimeReason: "",
+      ltvUncapped: null,
+      ltvUncappedReason: "",
+      ltvCapped: null,
+      ltvDiscounted: null,
+      ltvDiscountedReason: "",
+      ltv: null,
+      ltvKind: null,
+      ltvReason: "",
+      ratio: null,
+      ratioReason: "",
+      breakEven: null,
+      breakEvenReason: "",
+      horizon: p.cap === null ? MAX_MONTHS : p.cap,
+      curve: null,
+    };
+    var growth = p.growth === null ? 0 : p.growth;
+
+    if (p.spend !== null && p.customers !== null) {
+      if (p.customers === 0) out.cacReason = NO_CUSTOMERS;
+      else out.cac = p.spend / p.customers;
+    }
+    if (p.arpa !== null && p.margin !== null) out.marginMonthly = (p.arpa * p.margin) / 100;
+
+    if (out.cac !== null && out.marginMonthly !== null) {
+      if (out.cac === 0) out.paybackMargin = 0;
+      else if (out.marginMonthly <= 0) out.paybackMarginReason = NO_MARGIN;
+      else out.paybackMargin = out.cac / out.marginMonthly;
+      out.paybackMarginPastCap = out.paybackMargin !== null && p.cap !== null && out.paybackMargin > p.cap;
+    }
+    if (out.cac !== null && p.arpa !== null) {
+      if (out.cac === 0) out.paybackRevenue = 0;
+      else if (p.arpa === 0) out.paybackRevenueReason = NO_REVENUE;
+      else out.paybackRevenue = out.cac / p.arpa;
+      out.paybackRevenuePastCap = out.paybackRevenue !== null && p.cap !== null && out.paybackRevenue > p.cap;
+    }
+
+    if (p.churn !== null) {
+      if (p.churn > 0) out.lifetimeUncapped = 1 / p.churn;
+      if (p.cap !== null) out.lifetimeCapped = geometric(1 - p.churn, p.cap);
+      out.lifetime = p.cap !== null ? out.lifetimeCapped : out.lifetimeUncapped;
+      if (out.lifetime === null) out.lifetimeReason = UNBOUNDED_CHURN;
+    }
+
+    if (out.marginMonthly !== null && p.churn !== null) {
+      // What one month's expected margin is, as a share of the month before.
+      var keep = (1 - p.churn) * (1 + growth);
+      var bounded = keep < 1;
+      var unboundedReason = p.churn === 0 && growth === 0 ? UNBOUNDED_CHURN : UNBOUNDED_GROWTH;
+      if (bounded) out.ltvUncapped = out.marginMonthly / (1 - keep);
+      else out.ltvUncappedReason = unboundedReason;
+      if (p.cap !== null) out.ltvCapped = out.marginMonthly * geometric(keep, p.cap);
+      if (p.discount !== null) {
+        var kept = keep / (1 + p.discount);
+        if (p.cap !== null) out.ltvDiscounted = out.marginMonthly * geometric(kept, p.cap);
+        else if (bounded) out.ltvDiscounted = out.marginMonthly / (1 - kept);
+        else out.ltvDiscountedReason = unboundedReason;
+      }
+      // The headline uses every input that was given.
+      if (p.discount !== null) {
+        out.ltv = out.ltvDiscounted;
+        out.ltvKind = "discounted";
+        out.ltvReason = out.ltvDiscountedReason;
+      } else if (p.cap !== null) {
+        out.ltv = out.ltvCapped;
+        out.ltvKind = "capped";
+      } else {
+        out.ltv = out.ltvUncapped;
+        out.ltvKind = "uncapped";
+        out.ltvReason = out.ltvUncappedReason;
+      }
+
+      // The curve: what one customer has brought in, in margin, by the end
+      // of each month. Not discounted.
+      var curve = [0];
+      var total = 0;
+      var month = out.marginMonthly;
+      for (var t = 1; t <= out.horizon; t++) {
+        total += month;
+        curve.push(total);
+        month *= keep;
+      }
+      out.curve = curve;
+      if (out.cac !== null) {
+        if (out.cac === 0) out.breakEven = 0;
+        else if (out.marginMonthly <= 0) out.breakEvenReason = NO_MARGIN;
+        else {
+          for (var b = 1; b <= out.horizon; b++) {
+            if (curve[b] >= out.cac * (1 - 1e-12)) {
+              out.breakEven = b;
+              break;
+            }
+          }
+          if (out.breakEven === null)
+            out.breakEvenReason =
+              p.cap !== null
+                ? "Not reached within the cap of " + p.cap + " months."
+                : "Not reached within " + MAX_MONTHS + " months, the most this tool counts.";
+        }
+      }
+    }
+
+    if (out.ltv !== null && out.cac !== null) {
+      if (out.cac === 0) out.ratioReason = ZERO_CAC;
+      else out.ratio = out.ltv / out.cac;
+    }
+    return out;
+  }
+
+  // The spend lines: which are counted in CAC and which are left out.
+  function readSpend(lines) {
+    var errors = [];
+    var items = [];
+    var included = 0;
+    var excluded = 0;
+    var typed = 0;
+    var counted = 0;
+    lines.forEach(function (line, index) {
+      var field = readField(line.amount, 0, MAX_MONEY, MONEY_ERROR);
+      errors.push(field.error);
+      var name = line.name === "" ? "Line " + (index + 1) : line.name;
+      items.push({ name: name, amount: field.value, included: line.included });
+      if (field.value === null) return;
+      typed++;
+      if (line.included) {
+        included += field.value;
+        counted++;
+      } else excluded += field.value;
+    });
+    var reason = "";
+    if (typed > 0 && counted === 0) reason = "No spend line is counted in CAC. Tick at least one.";
+    return {
+      lines: items,
+      errors: errors,
+      typed: typed,
+      counted: counted,
+      included: counted > 0 ? included : null,
+      excluded: excluded,
+      total: included + excluded,
+      reason: reason,
+    };
+  }
+
+  function compute(input) {
+    var state = normalize(input);
+    var errors = {};
+    function field(key, min, max, message) {
+      var read = readField(state[key], min, max, message);
+      errors[key] = read.error;
+      return read.value;
+    }
+
+    var spend = readSpend(state.lines);
+    var customers = field("customers", 0, MAX_CUSTOMERS, "Use a number from 0 to 1,000,000,000.");
+    var lag = field("lag", 0, MAX_LAG, "Use a number of months from 0 to " + MAX_LAG + ".");
+    var arpaTyped = field("arpa", 0, MAX_MONEY, MONEY_ERROR);
+    var margin = field("margin", MIN_MARGIN, 100, "Use a percent from -100 to 100.");
+    var churnTyped = field("churn", 0, 100, PERCENT_ERROR);
+    var expansion = field("expansion", 0, MAX_RATE, "Use a percent from 0 to 1,000.");
+    var discountTyped = field("discount", 0, MAX_RATE, "Use a percent from 0 to 1,000.");
+    var cap = field("cap", 1, MAX_MONTHS, "Use a whole number of months from 1 to " + MAX_MONTHS + ".");
+    if (cap !== null && Math.floor(cap) !== cap) {
+      cap = null;
+      errors.cap = "Use a whole number of months from 1 to " + MAX_MONTHS + ".";
+    }
+    var churnStep = field("churnStep", 0, 100, "Use a step above 0, up to 100.");
+    var marginStep = field("marginStep", 0, 100, "Use a step above 0, up to 100.");
+    if (churnStep === 0) {
+      churnStep = null;
+      errors.churnStep = "Use a step above 0, up to 100.";
+    }
+    if (marginStep === 0) {
+      marginStep = null;
+      errors.marginStep = "Use a step above 0, up to 100.";
+    }
+
+    var yearlyArpa = state.arpaUnit === "year";
+    var yearlyChurn = state.churnUnit === "year";
+    function toMonthlyArpa(value) {
+      return value === null ? null : yearlyArpa ? value / 12 : value;
+    }
+    function toMonthlyChurn(percent) {
+      return percent === null ? null : yearlyChurn ? monthlyChurn(percent / 100) : percent / 100;
+    }
+    var arpa = toMonthlyArpa(arpaTyped);
+    var churn = toMonthlyChurn(churnTyped);
+    var growth = expansion === null ? null : monthlyGrowth(expansion / 100);
+    var discount = discountTyped === null ? null : monthlyGrowth(discountTyped / 100);
+
+    var main = metrics({
+      spend: spend.included,
+      customers: customers,
+      arpa: arpa,
+      margin: margin,
+      churn: churn,
+      growth: growth,
+      discount: discount,
+      cap: cap,
+    });
+    if (main.cacReason === "" && spend.reason !== "") main.cacReason = spend.reason;
+
+    // What is still missing, in the order of the page.
+    var problems = [];
+    if (spend.typed === 0) problems.push("Type the sales and marketing spend for the period.");
+    else if (spend.reason !== "") problems.push(spend.reason);
+    if (customers === null) problems.push("Type the new customers won in the period.");
+    if (arpa === null) problems.push("Type the average revenue per account.");
+    if (margin === null) problems.push("Type the gross margin.");
+    if (churn === null) problems.push("Type the churn.");
+
+    // Sensitivity: the same numbers with churn and margin moved by the
+    // steps typed in. Churn moves in the unit it was typed in.
+    var sensitivity = null;
+    var skipped = 0;
+    if ((churnStep !== null || marginStep !== null) && churnTyped !== null && margin !== null) {
+      var moves = [-1, 0, 1];
+      var rows = [];
+      (churnStep === null ? [0] : moves).forEach(function (dc) {
+        (marginStep === null ? [0] : moves).forEach(function (dm) {
+          var churnPercent = churnTyped + dc * (churnStep === null ? 0 : churnStep);
+          var marginPercent = margin + dm * (marginStep === null ? 0 : marginStep);
+          // Keeps a step such as 0.1 from leaving a long tail of digits.
+          churnPercent = Math.round(churnPercent * 1e6) / 1e6;
+          marginPercent = Math.round(marginPercent * 1e6) / 1e6;
+          if (churnPercent < 0 || churnPercent > 100 || marginPercent < MIN_MARGIN || marginPercent > 100) {
+            skipped++;
+            return;
+          }
+          rows.push({
+            churn: churnPercent,
+            margin: marginPercent,
+            base: dc === 0 && dm === 0,
+            metrics: metrics({
+              spend: spend.included,
+              customers: customers,
+              arpa: arpa,
+              margin: marginPercent,
+              churn: toMonthlyChurn(churnPercent),
+              growth: growth,
+              discount: discount,
+              cap: cap,
+            }),
+          });
+        });
+      });
+      sensitivity = { rows: rows, skipped: skipped, churnStep: churnStep, marginStep: marginStep };
+    }
+
+    // Segments: each row's own spend and customers, with its own revenue and
+    // churn when typed and the overall figure when not. A row left wholly
+    // blank is skipped.
+    var segments = [];
+    var segmentErrors = [];
+    state.segments.forEach(function (row, index) {
+      var read = {
+        spend: readField(row.spend, 0, MAX_MONEY, MONEY_ERROR),
+        customers: readField(row.customers, 0, MAX_CUSTOMERS, "Use a number from 0 to 1,000,000,000."),
+        arpa: readField(row.arpa, 0, MAX_MONEY, MONEY_ERROR),
+        churn: readField(row.churn, 0, 100, PERCENT_ERROR),
+      };
+      var bad = [];
+      ["spend", "customers", "arpa", "churn"].forEach(function (key) {
+        if (read[key].error !== "") bad.push(key);
+      });
+      segmentErrors.push(bad);
+      var blank = row.name === "" && row.spend.trim() === "" && row.customers.trim() === "" && row.arpa.trim() === "" && row.churn.trim() === "";
+      if (blank) return;
+      var ownArpa = read.arpa.value !== null;
+      var ownChurn = read.churn.value !== null;
+      var segmentArpa = ownArpa ? toMonthlyArpa(read.arpa.value) : arpa;
+      var churnPercent = ownChurn ? read.churn.value : churnTyped;
+      segments.push({
+        index: index,
+        name: row.name === "" ? "Segment " + (index + 1) : row.name,
+        spend: read.spend.value,
+        customers: read.customers.value,
+        arpa: segmentArpa,
+        ownArpa: ownArpa,
+        churnPercent: churnPercent,
+        ownChurn: ownChurn,
+        metrics: metrics({
+          spend: read.spend.value,
+          customers: read.customers.value,
+          arpa: segmentArpa,
+          margin: margin,
+          churn: toMonthlyChurn(churnPercent),
+          growth: growth,
+          discount: discount,
+          cap: cap,
+        }),
+      });
+    });
+
+    return {
+      state: state,
+      currency: state.currency,
+      errors: errors,
+      lineErrors: spend.errors,
+      segmentErrors: segmentErrors,
+      spend: spend,
+      customers: customers,
+      lag: lag,
+      arpaTyped: arpaTyped,
+      arpaUnit: state.arpaUnit,
+      arpa: arpa,
+      margin: margin,
+      churnTyped: churnTyped,
+      churnUnit: state.churnUnit,
+      churn: churn,
+      churnAnnual: churn === null ? null : annualChurn(churn),
+      expansion: expansion,
+      growth: growth,
+      discountTyped: discountTyped,
+      discount: discount,
+      cap: cap,
+      main: main,
+      // Months from the spend to the month it is earned back.
+      paybackFromSpend: lag !== null && lag > 0 && main.paybackMargin !== null && !main.paybackMarginPastCap ? lag + main.paybackMargin : null,
+      problems: problems,
+      ready: problems.length === 0,
+      sensitivity: sensitivity,
+      segments: segments,
+    };
+  }
+
+  var api = {
+    MAX_MONEY: MAX_MONEY,
+    MAX_CUSTOMERS: MAX_CUSTOMERS,
+    MAX_MONTHS: MAX_MONTHS,
+    MAX_LAG: MAX_LAG,
+    MAX_RATE: MAX_RATE,
+    MIN_MARGIN: MIN_MARGIN,
+    MAX_LINES: MAX_LINES,
+    MAX_SEGMENTS: MAX_SEGMENTS,
+    MAX_NAME: MAX_NAME,
+    MAX_TEXT: MAX_TEXT,
+    DEFAULT_CAP: DEFAULT_CAP,
+    DEFAULT_LINE: DEFAULT_LINE,
+    CURRENCIES: CURRENCIES,
+    parseNumber: parseNumber,
+    cleanName: cleanName,
+    emptyState: emptyState,
+    normalize: normalize,
+    monthlyChurn: monthlyChurn,
+    annualChurn: annualChurn,
+    monthlyGrowth: monthlyGrowth,
+    geometric: geometric,
+    metrics: metrics,
+    compute: compute,
+  };
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+  else root.CacLtvCalc = api;
+})(typeof globalThis !== "undefined" ? globalThis : this);
