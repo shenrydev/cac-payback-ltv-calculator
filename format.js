@@ -15,8 +15,17 @@
     return Object.prototype.hasOwnProperty.call(CURRENCIES, currency) ? CURRENCIES[currency] : CURRENCIES.USD;
   }
 
+  // From here up a number is not written out. JavaScript would print it in
+  // exponent form, such as 2.1e+55, which nobody should have to read. The
+  // page says "more than" the largest figure it writes in full instead.
+  var LIMIT = 1e21;
+  var LIMIT_TEXT = "999,999,999,999,999,999,999";
+
+  function beyond(value) {
+    return value < 0 ? "less than -" : "more than ";
+  }
+
   function commas(digits) {
-    // A number too large to write out in digits is left as it is.
     return /^\d+$/.test(digits) ? digits.replace(/\B(?=(\d{3})+$)/g, ",") : digits;
   }
 
@@ -25,6 +34,7 @@
   function fixed(value, places) {
     if (!isNumber(value)) return "";
     var size = Math.abs(value);
+    if (size >= LIMIT) return beyond(value) + LIMIT_TEXT;
     var text = size >= 1e15 ? String(Math.round(size)) : size.toFixed(places);
     var cut = text.indexOf(".");
     var whole = cut === -1 ? text : text.slice(0, cut);
@@ -48,6 +58,7 @@
   // below that when there is a part of a unit to show.
   function money(value, currency) {
     if (!isNumber(value)) return "";
+    if (Math.abs(value) >= LIMIT) return beyond(value) + symbol(currency) + LIMIT_TEXT;
     var small = Math.abs(value) < 1000 && Math.round(value * 100) !== Math.round(value) * 100;
     var text = fixed(value, small ? 2 : 0);
     return text.charAt(0) === "-" ? "-" + symbol(currency) + text.slice(1) : symbol(currency) + text;

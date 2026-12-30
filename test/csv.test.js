@@ -35,6 +35,15 @@ test("a real number is written as a number, a negative one included", () => {
   assert.equal(Csv.safeCell(11.25), "11.25");
 });
 
+test("a very large number is written out in digits, never in exponent form", () => {
+  assert.equal(Csv.safeCell(1e21), "1000000000000000000000");
+  assert.equal(Csv.safeCell(-1e21), "-1000000000000000000000");
+  assert.match(Csv.safeCell(2.1229101183421575e55), /^21229101183421575\d{39}$/);
+  assert.equal(Number(Csv.safeCell(5.304121168415626e64)), 5.304121168415626e64);
+  assert.equal(Csv.safeCell(999999999999999900000), "999999999999999900000");
+  assert.equal(Csv.safeCell(1.7e308).length, 309);
+});
+
 test("a number typed as text is still made safe", () => {
   assert.equal(Csv.safeCell("-2"), "'-2");
   assert.equal(Csv.safeCell("+15550100"), "'+15550100");
@@ -148,4 +157,7 @@ test("the largest inputs still write a file with no odd cells", () => {
   const rows = rowsFor({ lines: [{ amount: "1000000000000" }], customers: "1", arpa: "1000000000000", margin: "100", churn: "0.0001", expansion: "1000", cap: "600" });
   assert.doesNotMatch(Csv.serialize(rows), /NaN|undefined|null|Infinity/);
   assert.equal(rows.filter((row) => typeof row[0] === "number").length, 601);
+  // No cell is in exponent form, and the largest figure is still a plain number.
+  Csv.serialize(rows).split("\r\n").forEach((line) => assert.doesNotMatch(line, /\de[+-]?\d/i, line.slice(0, 80)));
+  assert.match(Csv.serialize(rows), /Result,"?LTV, headline"?,\d{60,},USD/);
 });

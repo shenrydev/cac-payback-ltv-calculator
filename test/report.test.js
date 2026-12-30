@@ -569,3 +569,43 @@ test("a typed spend line that is unticked gives its reason once in the short ans
     "No CAC. No spend line is counted in CAC. Tick at least one. Type the average revenue per account. Type the gross margin. Type the churn."
   );
 });
+
+// The largest numbers.
+
+test("the largest inputs never print a figure in exponent form, on the page or in the summary", () => {
+  const result = C.compute({
+    lines: [{ amount: "1000000000000" }],
+    customers: "1",
+    arpa: "1000000000000",
+    margin: "100",
+    churn: "0.0001",
+    expansion: "1000",
+    cap: "600",
+    churnStep: "0.00005",
+    marginStep: "10",
+    segments: [{ name: "Big", spend: "1", customers: "1", arpa: "1000000000000", churn: "0" }],
+  });
+  assert.equal(
+    Report.verdict(result, F),
+    "CAC $1,000,000,000,000. Paid back in 1 month on gross margin. Lifetime value more than $999,999,999,999,999,999,999, more than 999,999,999,999,999,999,999x CAC."
+  );
+  const words = [
+    Report.verdict(result, F),
+    Report.buildSummary(result, F),
+    Report.cards(result, F).map((card) => card.text).join(" "),
+    Report.chartData(result, F).label,
+    Report.curveRows(result, F).map((row) => row.cells.join(" ")).join(" "),
+    Report.worked(result, F).join(" "),
+    Report.segmentRows(result, F).join(" "),
+    Report.sensitivityRows(result, F).map((row) => row.cells.join(" ")).join(" "),
+  ].join("\n");
+  assert.doesNotMatch(words, /\de[+-]?\d/i);
+  assert.doesNotMatch(words, /NaN|Infinity|undefined|null/);
+  assert.match(words, /more than \$999,999,999,999,999,999,999/);
+});
+
+test("a churn so small that the lifetime is astronomical prints no exponent either", () => {
+  const result = run({ churn: "0.000000000000000000000000000001" });
+  const words = [Report.verdict(result, F), Report.buildSummary(result, F)].join("\n");
+  assert.doesNotMatch(words, /\de[+-]?\d/i);
+});

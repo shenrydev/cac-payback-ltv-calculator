@@ -84,9 +84,34 @@ test("what is not a finite number is shown as nothing", () => {
   }
 });
 
-test("a number too large to write in digits is left as it is, with no error", () => {
+test("a large number is written out in digits up to the limit", () => {
   assert.equal(F.money(1e12, "USD"), "$1,000,000,000,000");
   assert.equal(F.money(1e15, "USD"), "$1,000,000,000,000,000");
-  assert.match(F.money(1e64, "USD"), /^\$1e\+64$/);
-  assert.match(F.ratio(1e30), /x$/);
+  assert.equal(F.money(1e20, "USD"), "$100,000,000,000,000,000,000");
+  assert.equal(F.count(123456789012345680000), "123,456,789,012,345,680,000");
+});
+
+test("a number past the limit is never written in exponent form", () => {
+  const top = "999,999,999,999,999,999,999";
+  assert.equal(F.money(1e21, "USD"), "more than $" + top);
+  assert.equal(F.money(2.1229101183421575e55, "USD"), "more than $" + top);
+  assert.equal(F.money(1e64, "CAD"), "more than CA$" + top);
+  assert.equal(F.money(-1e30, "GBP"), "less than -\u00a3" + top);
+  assert.equal(F.ratio(1e30), "more than " + top + "x");
+  assert.equal(F.ratio(-1e30), "less than -" + top + "x");
+  assert.equal(F.months(1e32), "more than " + top + " months");
+  assert.equal(F.count(5e21), "more than " + top);
+  assert.equal(F.number(1e25, 4), "more than " + top);
+  assert.equal(F.percent(1e22), "more than " + top + "%");
+  assert.equal(F.plural(1e22, "line", "lines"), "more than " + top + " lines");
+  for (const value of [1e21, 1.5e21, 7e33, 1e64, 1.7e308, -1e21, -3e99]) {
+    for (const text of [F.money(value, "USD"), F.count(value), F.number(value, 2), F.percent(value), F.months(value), F.ratio(value)]) {
+      assert.doesNotMatch(text, /e[+-]?\d/i, text);
+    }
+  }
+});
+
+test("just under the limit nothing changes", () => {
+  assert.equal(F.count(999999999999999900000), "999,999,999,999,999,900,000");
+  assert.doesNotMatch(F.money(9.9e20, "USD"), /more than|e\+/);
 });
