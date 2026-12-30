@@ -1,0 +1,10 @@
+{
+  "name": "cac-payback-ltv-calculator",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Customer acquisition cost, payback period and lifetime value from your own numbers, with the definition in use spelled out. Runs entirely in the browser.",
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test"
+  }
+}
