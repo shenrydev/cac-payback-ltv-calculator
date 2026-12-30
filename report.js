@@ -109,7 +109,13 @@
     if (m.ltv !== null) {
       parts.push("Lifetime value " + F.money(m.ltv, result.currency) + (m.ratio !== null ? ", " + F.ratio(m.ratio) + " CAC." : "."));
     } else if (m.ltvReason) parts.push("No finite lifetime value. " + m.ltvReason);
-    if (!result.ready) parts = parts.concat(result.problems);
+    // A problem that was already given as the reason there is no CAC is not said twice.
+    if (!result.ready)
+      parts = parts.concat(
+        result.problems.filter(function (problem) {
+          return problem !== m.cacReason;
+        })
+      );
     return parts.join(" ");
   }
 

@@ -554,3 +554,18 @@ test("expansion above churn and the discount rate together: the words name the d
   assert.match(Report.verdict(result, F), /No finite lifetime value\. Expansion is as large as churn and the discount rate together, or larger/);
   assert.equal(cardTexts(result)[3], "No finite figure");
 });
+
+// One spend line, typed and unticked.
+
+test("a typed spend line that is unticked gives its reason once in the short answer", () => {
+  const result = C.compute({ lines: [{ name: "Ads", amount: "600", included: false }], customers: "1", arpa: "100", margin: "50", churn: "5", cap: "" });
+  const text = Report.verdict(result, F);
+  assert.equal(text, "No CAC. No spend line is counted in CAC. Tick at least one. Lifetime value $1,000.");
+  assert.equal(text.split("No spend line is counted in CAC.").length - 1, 1);
+  // With more still missing, the other problems are kept and the reason still shows once.
+  const partial = C.compute({ lines: [{ name: "Ads", amount: "600", included: false }], customers: "1" });
+  assert.equal(
+    Report.verdict(partial, F),
+    "No CAC. No spend line is counted in CAC. Tick at least one. Type the average revenue per account. Type the gross margin. Type the churn."
+  );
+});
