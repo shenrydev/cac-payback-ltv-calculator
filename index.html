@@ -1,0 +1,404 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!-- Nothing on this page may contact any server. The browser enforces this. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'; trusted-types 'none'"
+    />
+    <meta name="referrer" content="no-referrer" />
+    <title>CAC Payback and LTV Calculator</title>
+    <meta
+      name="description"
+      content="Customer acquisition cost, payback period and lifetime value from your own numbers, with the definition in use spelled out. Runs entirely in your browser. No signup, no tracking."
+    />
+    <link rel="stylesheet" href="style.css" />
+    <script src="guard.js"></script>
+  </head>
+  <body>
+    <p class="framed-note">
+      This tool only runs on its own page.
+      <a href="https://shenrydev.github.io/cac-payback-ltv-calculator/" target="_top" rel="noopener">Open the CAC Payback and LTV Calculator</a>.
+    </p>
+    <noscript><p class="noscript-note">This calculator needs JavaScript. All of it runs in your browser.</p></noscript>
+    <main>
+      <header>
+        <p class="eyebrow">Open source GTM tool</p>
+        <h1>CAC Payback and LTV Calculator</h1>
+        <p class="lede">
+          What a customer costs to win, how long it takes to earn that back, and what a customer
+          is worth. These terms are worked out several ways, so the page shows exactly which
+          definition it is using.
+        </p>
+        <p class="privacy">
+          <span class="dot" aria-hidden="true"></span>
+          Runs entirely in your browser. Nothing you type leaves this page.
+        </p>
+      </header>
+
+      <form id="inputs" novalidate>
+        <section id="spend" class="panel no-print" aria-labelledby="spend-title">
+          <h2 id="spend-title">1. Spend and new customers</h2>
+          <p class="body">
+            Type what you know. Results update as you type, and say what is still missing. Every
+            number on this page is your own: there are no benchmarks and no targets in it.
+          </p>
+          <div class="grid">
+            <div class="field">
+              <label for="currency">Currency</label>
+              <select id="currency">
+                <option value="USD">US dollar ($)</option>
+                <option value="EUR">Euro (&#8364;)</option>
+                <option value="GBP">British pound (&#163;)</option>
+                <option value="CAD">Canadian dollar (CA$)</option>
+                <option value="AUD">Australian dollar (A$)</option>
+              </select>
+            </div>
+          </div>
+          <h3 id="lines-title">Sales and marketing spend for the period</h3>
+          <p class="help">
+            One line is enough. To make the definition explicit, split the spend into lines you
+            name, and tick the ones your CAC counts. That is the difference between a fully loaded
+            CAC and a paid only CAC, and the results say which lines are in.
+          </p>
+          <div id="lines"></div>
+          <div class="actions">
+            <button type="button" id="add-line" class="button">Add a spend line</button>
+            <span id="spend-total" class="help" role="status"></span>
+          </div>
+          <h3 id="customers-title">New customers</h3>
+          <div class="grid">
+            <div class="field">
+              <label for="customers">New customers won in the period</label>
+              <input id="customers" type="text" inputmode="decimal" maxlength="40" autocomplete="off" spellcheck="false" aria-describedby="customers-error" />
+              <p class="error" id="customers-error" hidden></p>
+            </div>
+            <div class="field">
+              <label for="lag">Lag between spend and wins, in months (optional)</label>
+              <input id="lag" type="text" inputmode="decimal" maxlength="40" autocomplete="off" spellcheck="false" aria-describedby="lag-help lag-error" />
+              <p class="help" id="lag-help">
+                Spend rarely turns into customers in the same period. With a lag of 2, count the
+                customers won in the period that starts 2 months after the spend period starts.
+                The page cannot shift your data for you. It states the lag in the definition and
+                adds it to the time from spend to payback.
+              </p>
+              <p class="error" id="lag-error" hidden></p>
+            </div>
+          </div>
+        </section>
+
+        <section id="revenue" class="panel no-print" aria-labelledby="revenue-title">
+          <h2 id="revenue-title">2. Revenue, margin and churn</h2>
+          <div class="grid">
+            <div class="field">
+              <label for="arpa">Average revenue per account</label>
+              <input id="arpa" type="text" inputmode="decimal" maxlength="40" autocomplete="off" spellcheck="false" aria-describedby="arpa-help arpa-error" />
+              <p class="help" id="arpa-help" role="status"></p>
+              <p class="error" id="arpa-error" hidden></p>
+            </div>
+            <div class="field">
+              <label for="arpaUnit">Revenue is per</label>
+              <select id="arpaUnit">
+                <option value="month">Month</option>
+                <option value="year">Year</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="margin">Gross margin (%)</label>
+              <input id="margin" type="text" inputmode="decimal" maxlength="40" autocomplete="off" spellcheck="false" aria-describedby="margin-help margin-error" />
+              <p class="help" id="margin-help">Revenue less the cost of serving the customer, as a percent of revenue.</p>
+              <p class="error" id="margin-error" hidden></p>
+            </div>
+            <div class="field">
+              <label for="churn">Logo churn (%)</label>
+              <input id="churn" type="text" inputmode="decimal" maxlength="40" autocomplete="off" spellcheck="false" aria-describedby="churn-help churn-error" />
+              <p class="help" id="churn-help" role="status"></p>
+              <p class="error" id="churn-error" hidden></p>
+            </div>
+            <div class="field">
+              <label for="churnUnit">Churn is per</label>
+              <select id="churnUnit">
+                <option value="month">Month</option>
+                <option value="year">Year</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="expansion">Expansion per year (%, optional)</label>
+              <input id="expansion" type="text" inputmode="decimal" maxlength="40" autocomplete="off" spellcheck="false" aria-describedby="expansion-help expansion-error" />
+              <p class="help" id="expansion-help">How much the revenue of a customer who stays grows in a year.</p>
+              <p class="error" id="expansion-error" hidden></p>
+            </div>
+            <div class="field">
+              <label for="discount">Discount rate per year (%, optional)</label>
+              <input id="discount" type="text" inputmode="decimal" maxlength="40" autocomplete="off" spellcheck="false" aria-describedby="discount-help discount-error" />
+              <p class="help" id="discount-help">Makes money that arrives later count for less. Leave it empty to count every month in full.</p>
+              <p class="error" id="discount-error" hidden></p>
+            </div>
+            <div class="field">
+              <label for="cap">Cap on lifetime, in months</label>
+              <input id="cap" type="text" inputmode="numeric" maxlength="40" autocomplete="off" spellcheck="false" aria-describedby="cap-help cap-error" />
+              <p class="help" id="cap-help">
+                Lifetime is 1 / monthly churn, so a tiny churn gives a lifetime of decades that
+                nobody has seen yet. The cap stops the count there. It starts at 60 as a round
+                number to change, not as advice. Empty it for no cap.
+              </p>
+              <p class="error" id="cap-error" hidden></p>
+            </div>
+          </div>
+        </section>
+
+        <section id="extras" class="panel no-print" aria-labelledby="extras-title">
+          <h2 id="extras-title">3. Sensitivity and segments (optional)</h2>
+          <p class="body">
+            Leave these empty to skip them. The steps are your own what-if, not a range anyone
+            should expect.
+          </p>
+          <div class="grid">
+            <div class="field">
+              <label for="churnStep">Move churn down and up by (points)</label>
+              <input id="churnStep" type="text" inputmode="decimal" maxlength="40" autocomplete="off" spellcheck="false" aria-describedby="churnStep-help churnStep-error" />
+              <p class="help" id="churnStep-help">In the unit the churn is typed in. A step of 4 on 24% gives 20% and 28%.</p>
+              <p class="error" id="churnStep-error" hidden></p>
+            </div>
+            <div class="field">
+              <label for="marginStep">Move gross margin down and up by (points)</label>
+              <input id="marginStep" type="text" inputmode="decimal" maxlength="40" autocomplete="off" spellcheck="false" aria-describedby="marginStep-error" />
+              <p class="error" id="marginStep-error" hidden></p>
+            </div>
+          </div>
+          <h3 id="segments-title">Segments</h3>
+          <p class="help">
+            Up to 6 rows, such as a channel or a plan, each with its own spend and customers. A
+            segment's revenue and churn use the units picked above. Leave either empty to use the
+            overall figure. Margin, expansion, discount rate and cap are the overall ones. A row
+            left wholly empty is skipped.
+          </p>
+          <div id="segments"></div>
+          <div class="actions">
+            <button type="button" id="add-segment" class="button">Add a segment</button>
+          </div>
+        </section>
+      </form>
+
+      <div class="actions no-print">
+        <button type="button" id="load-example" class="button">Load an example</button>
+        <button type="button" id="clear" class="button">Clear</button>
+        <span id="start-status" class="help" role="status"></span>
+      </div>
+
+      <section id="results" class="results" aria-labelledby="results-title">
+        <h2 id="results-title">Results</h2>
+        <p class="headline-label">The short answer</p>
+        <p class="headline" id="verdict" role="status"></p>
+        <p class="help" id="disclaimer">
+          Every number here comes from the inputs you typed. There are no benchmarks and no
+          targets in it. It is arithmetic on those inputs, not a forecast.
+        </p>
+
+        <div id="results-body" hidden>
+          <dl class="cards" id="cards">
+            <div class="card">
+              <dt id="card-label-0">CAC</dt>
+              <dd id="card-0"></dd>
+            </div>
+            <div class="card">
+              <dt id="card-label-1">Gross margin payback</dt>
+              <dd id="card-1"></dd>
+            </div>
+            <div class="card">
+              <dt id="card-label-2">Expected lifetime</dt>
+              <dd id="card-2"></dd>
+            </div>
+            <div class="card">
+              <dt id="card-label-3">Lifetime value (LTV)</dt>
+              <dd id="card-3"></dd>
+            </div>
+            <div class="card">
+              <dt id="card-label-4">LTV to CAC</dt>
+              <dd id="card-4"></dd>
+            </div>
+          </dl>
+          <ul class="notes" id="notes" hidden></ul>
+
+          <div class="actions no-print">
+            <button type="button" id="copy-summary" class="button">Copy summary as Markdown</button>
+            <button type="button" id="save-csv" class="button">Download results as CSV</button>
+            <button type="button" id="copy-link" class="button">Copy link to these inputs</button>
+            <button type="button" id="print" class="button">Print</button>
+            <span id="copy-status" class="help" role="status"></span>
+          </div>
+          <p class="help no-print" id="link-note">
+            The link holds every input on this page, with the names of your spend lines and
+            segments. It is only made when you press the button.
+          </p>
+          <div id="copy-box" class="copy-box no-print" hidden>
+            <label for="copy-text" id="copy-box-label">Copy this text by hand</label>
+            <textarea id="copy-text" rows="8" readonly></textarea>
+          </div>
+
+          <h3 id="definitions-title">The definitions in use</h3>
+          <ul class="plain" id="definitions"></ul>
+
+          <h3 id="payback-title">Payback, three ways</h3>
+          <div class="table-wrap" tabindex="0" role="region" aria-labelledby="payback-title">
+            <table id="payback-table" class="figures" aria-labelledby="payback-title">
+              <thead>
+                <tr>
+                  <th scope="col">Measure</th>
+                  <th scope="col">How it is counted</th>
+                  <th scope="col">Value</th>
+                </tr>
+              </thead>
+              <tbody id="payback-rows"></tbody>
+            </table>
+          </div>
+
+          <h3 id="ltv-title">Lifetime value, each way</h3>
+          <div class="table-wrap" tabindex="0" role="region" aria-labelledby="ltv-title">
+            <table id="ltv-table" class="figures" aria-labelledby="ltv-title">
+              <thead>
+                <tr>
+                  <th scope="col">Variant</th>
+                  <th scope="col">How it is counted</th>
+                  <th scope="col">LTV</th>
+                  <th scope="col">LTV to CAC</th>
+                  <th scope="col">Used above</th>
+                </tr>
+              </thead>
+              <tbody id="ltv-rows"></tbody>
+            </table>
+          </div>
+
+          <h3 id="chart-title">Margin from one customer, month by month, against CAC</h3>
+          <p class="body" id="curve-note"></p>
+          <div id="chart" class="curve-chart" role="img"></div>
+          <div class="table-wrap" id="curve-wrap" tabindex="0" role="region" aria-labelledby="chart-title">
+            <table id="curve-table" aria-labelledby="chart-title">
+              <thead>
+                <tr>
+                  <th scope="col">Month</th>
+                  <th scope="col">Added up margin from one customer</th>
+                  <th scope="col">Against CAC</th>
+                </tr>
+              </thead>
+              <tbody id="curve-rows"></tbody>
+            </table>
+          </div>
+
+          <h3 id="worked-title">The arithmetic, with your numbers</h3>
+          <ul class="plain" id="worked"></ul>
+
+          <div id="sensitivity-results" hidden>
+            <h3 id="sensitivity-title">Sensitivity to churn and gross margin</h3>
+            <p class="body" id="sensitivity-note"></p>
+            <div class="table-wrap" tabindex="0" role="region" aria-labelledby="sensitivity-title">
+              <table id="sensitivity-table" class="wide" aria-labelledby="sensitivity-title">
+                <thead>
+                  <tr>
+                    <th scope="col">Churn</th>
+                    <th scope="col">Gross margin</th>
+                    <th scope="col">Gross margin payback</th>
+                    <th scope="col">Break-even month</th>
+                    <th scope="col">LTV</th>
+                    <th scope="col">LTV to CAC</th>
+                  </tr>
+                </thead>
+                <tbody id="sensitivity-rows"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div id="segment-results" hidden>
+            <h3 id="segment-title">By segment</h3>
+            <p class="help">
+              Each segment's own spend and customers, side by side. LTV is the same variant as the
+              headline. A segment with no revenue or churn of its own uses the overall figure.
+            </p>
+            <div class="table-wrap" tabindex="0" role="region" aria-labelledby="segment-title">
+              <table id="segment-table" class="wide" aria-labelledby="segment-title">
+                <thead>
+                  <tr>
+                    <th scope="col">Segment</th>
+                    <th scope="col">Spend</th>
+                    <th scope="col">New customers</th>
+                    <th scope="col">CAC</th>
+                    <th scope="col">Revenue per account each month</th>
+                    <th scope="col">Churn</th>
+                    <th scope="col">Gross margin payback</th>
+                    <th scope="col">Break-even month</th>
+                    <th scope="col">Expected lifetime</th>
+                    <th scope="col">LTV</th>
+                    <th scope="col">LTV to CAC</th>
+                  </tr>
+                </thead>
+                <tbody id="segment-rows"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="how" class="panel" aria-labelledby="how-title">
+        <h2 id="how-title">How this is worked out</h2>
+        <ul class="plain">
+          <li><strong>CAC</strong> = the spend lines you ticked / new customers won. With no customers there is no CAC, because there is nothing to divide by.</li>
+          <li><strong>Revenue per account each month</strong> = what you typed, or the yearly figure / 12.</li>
+          <li><strong>Margin per account each month</strong> = revenue per account each month x gross margin.</li>
+          <li><strong>Gross margin payback</strong> = CAC / margin per account each month, in months. It ignores churn.</li>
+          <li><strong>Simple revenue payback</strong> = CAC / revenue per account each month. It ignores margin, so it is always the shorter of the two.</li>
+          <li><strong>From the spend to payback</strong> = the lag + gross margin payback.</li>
+          <li><strong>Monthly churn</strong> = what you typed, or 1 - (1 - yearly churn)^(1/12). A yearly figure is not divided by 12, because churn compounds.</li>
+          <li><strong>Monthly expansion</strong> = (1 + yearly expansion)^(1/12) - 1. The monthly discount rate is worked out the same way.</li>
+          <li><strong>The month by month model</strong>: month 1 is paid in full. The expected margin of each later month is the month before x (1 - monthly churn) x (1 + monthly expansion).</li>
+          <li><strong>Expected lifetime</strong> = 1 / monthly churn, in months. Inside a cap of N months it is (1 - (1 - monthly churn)^N) / monthly churn.</li>
+          <li><strong>LTV, not capped</strong> = margin per month / (1 - (1 - monthly churn) x (1 + monthly expansion)). With no expansion that is margin per month / monthly churn.</li>
+          <li><strong>LTV, capped</strong> = the expected margin of months 1 to N, added up.</li>
+          <li><strong>LTV, discounted</strong> = the same sum, with month t divided by (1 + monthly discount rate)^(t - 1). Month 1 is not discounted.</li>
+          <li><strong>The headline LTV</strong> uses every input you gave: the cap when there is one, and the discount rate when there is one. The table lists each variant.</li>
+          <li><strong>LTV to CAC</strong> = the headline LTV / CAC.</li>
+          <li><strong>Break-even month</strong>: the first month where the added up expected margin from one customer reaches CAC. It counts churn and expansion and is not discounted. If that never happens inside the cap, the page says so and shows no month.</li>
+          <li><strong>When expansion is as large as churn</strong>, each month is worth as much as the one before or more, so the sum has no end. The page gives no uncapped figure then, and needs a cap.</li>
+          <li><strong>Sensitivity</strong>: every figure again, with churn and gross margin each moved down and up by your step.</li>
+          <li><strong>Segments</strong>: the same formulas on each row's own spend, customers, revenue and churn.</li>
+        </ul>
+      </section>
+
+      <section id="limits" class="panel" aria-labelledby="limits-title">
+        <h2 id="limits-title">Limits</h2>
+        <ul class="plain">
+          <li>It is arithmetic on your own numbers. It assumes churn, margin and revenue per account stay as they are, which is the part most likely to be wrong.</li>
+          <li>There are no benchmarks and no targets in it. The page never says whether a figure is good. The example's numbers are made up.</li>
+          <li>One churn rate stands in for every month of a customer's life. Real churn is often higher early and lower later.</li>
+          <li>Churn here is logo churn: customers who leave. It is not revenue churn, and expansion is typed apart from it.</li>
+          <li>The lag is a label and an addition. The page does not move spend or customers between periods. You pick the right periods.</li>
+          <li>With a cap, every figure depends on the cap. With expansion as large as churn, it depends on little else.</li>
+          <li>Segments are not checked against the totals. Their spend and customers do not have to add up to the figures above.</li>
+          <li>Five currencies are offered. The currency changes the sign shown and nothing else. Nothing is converted.</li>
+          <li>Nothing is saved. Close or reload the page and the numbers are gone, unless you copied a link or downloaded a file.</li>
+        </ul>
+      </section>
+
+      <footer>
+        <p>
+          Want this worked out from your own CRM and billing data?
+          <a href="https://seankhenry.com/?intent=project#contact" rel="noopener">Talk to Sean Henry</a>.
+        </p>
+        <p>
+          <a href="https://github.com/shenrydev/cac-payback-ltv-calculator" rel="noopener">Source on GitHub</a>
+          &#183; MIT license &#183; No cookies, no analytics
+        </p>
+      </footer>
+    </main>
+
+    <script src="format.js"></script>
+    <script src="ltv.js"></script>
+    <script src="share.js"></script>
+    <script src="csv.js"></script>
+    <script src="report.js"></script>
+    <script src="chart.js"></script>
+    <script src="sample.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>
