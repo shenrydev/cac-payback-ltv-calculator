@@ -90,6 +90,8 @@
       error.id = "line-error-" + index;
       error.hidden = true;
       amount.appendChild(error);
+      // The id is built from the line's position, never from typed text.
+      amount.children[1].setAttribute("aria-describedby", error.id);
       row.appendChild(amount);
       var tick = make("div", "check");
       var box2 = make("input");

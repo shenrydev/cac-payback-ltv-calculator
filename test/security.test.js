@@ -261,7 +261,7 @@ test("the page writes to the clipboard when asked and never reads it", () => {
 });
 
 test("the only attributes a script sets are a fixed, harmless few", () => {
-  const allowed = ["for", "aria-label", "inputmode", "scope", "readonly"];
+  const allowed = ["for", "aria-label", "aria-describedby", "inputmode", "scope", "readonly"];
   const names = [];
   ["app.js", "chart.js"].forEach((name) => {
     [...read(name).matchAll(/setAttribute\(\s*"([^"]+)"/g)].forEach((m) => names.push(m[1]));
@@ -863,6 +863,8 @@ test("every field a script builds has a label that points at it", () => {
     const label = labels.filter((node) => node.attributes.for === input.id).pop();
     assert.ok(label && label.textContent.length > 3, input.id);
   });
+  // Each amount points at its own message, by an id made from its position.
+  [0, 1, 2, 3, 4].forEach((index) => assert.equal(page.get("line-amount-" + index).attributes["aria-describedby"], "line-error-" + index));
   assert.equal(page.text("line-remove-2"), "Remove");
   assert.equal(page.get("segment-remove-1").attributes["aria-label"], "Remove segment 2");
 });
