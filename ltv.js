@@ -166,6 +166,8 @@
   var UNBOUNDED_CHURN = "Churn is zero, so the lifetime has no end. Set a cap on lifetime to get a figure.";
   var UNBOUNDED_GROWTH =
     "Expansion is as large as churn or larger, so lifetime value grows without bound. Set a cap on lifetime to get a figure.";
+  var UNBOUNDED_DISCOUNT =
+    "Expansion is as large as churn and the discount rate together, or larger, so lifetime value grows without bound even when discounted. Set a cap on lifetime to get a figure.";
   var ZERO_CAC = "CAC is zero, so there is no ratio.";
 
   // Every figure for one set of numbers. Any of them may be null, which
@@ -246,8 +248,10 @@
       if (p.discount !== null) {
         var kept = keep / (1 + p.discount);
         if (p.cap !== null) out.ltvDiscounted = out.marginMonthly * geometric(kept, p.cap);
-        else if (bounded) out.ltvDiscounted = out.marginMonthly / (1 - kept);
-        else out.ltvDiscountedReason = unboundedReason;
+        // With no cap the discounted sum has an end whenever each discounted
+        // month is worth less than the one before, even if the plain sum has none.
+        else if (kept < 1) out.ltvDiscounted = out.marginMonthly / (1 - kept);
+        else out.ltvDiscountedReason = p.discount > 0 ? UNBOUNDED_DISCOUNT : unboundedReason;
       }
       // The headline uses every input that was given.
       if (p.discount !== null) {

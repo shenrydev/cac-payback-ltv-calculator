@@ -27,7 +27,7 @@ The built-in example, with made-up numbers, at 1280 pixels wide.
 - **Expected lifetime with a cap you can see and change:** lifetime is 1 divided by monthly churn, so a tiny churn gives a lifetime of decades. The cap starts at 60 months as a round number to change, not as advice. Empty it for no cap.
 - **Lifetime value, margin based, with the formula shown:** not capped, capped, and discounted when you type a discount rate. The table marks which variant the headline uses.
 - **LTV to CAC:** the headline lifetime value divided by CAC.
-- **Optional expansion:** revenue growth per year for customers who stay. When expansion is as large as churn, lifetime value has no end, so the page says so and needs the cap.
+- **Optional expansion:** revenue growth per year for customers who stay. When expansion is as large as churn, lifetime value has no end, so the page says so and needs the cap, unless a discount rate outweighs the difference.
 - **A month by month curve:** the margin one customer has brought in by each month, against CAC, with the break-even month marked. The chart has a text description and a table with the same figures.
 - **A sensitivity table:** every figure again with churn and gross margin moved down and up by steps you set.
 - **Segments side by side:** up to 6 segments, such as a channel or a plan, each with its own spend, customers, revenue per account and churn.
@@ -71,7 +71,7 @@ Numbers can be typed as `1200000`, `1,200,000`, `$1,200,000` or `24%`. A name ca
 | Expected lifetime, capped | (1 - (1 - monthly churn)^N) / monthly churn, for a cap of N months |
 | LTV, not capped | margin per month / (1 - (1 - monthly churn) x (1 + monthly expansion)). With no expansion: margin per month / monthly churn |
 | LTV, capped | the expected margin of months 1 to N, added up |
-| LTV, discounted | the same sum, with month t divided by (1 + monthly discount rate)^(t - 1) |
+| LTV, discounted | the same sum, with month t divided by (1 + monthly discount rate)^(t - 1). With no cap: margin per month / (1 - (1 - monthly churn) x (1 + monthly expansion) / (1 + monthly discount rate)) |
 | LTV to CAC | the headline LTV / CAC |
 | Break-even month | the first month where the added up expected margin from one customer reaches CAC |
 
@@ -83,10 +83,10 @@ Numbers can be typed as `1200000`, `1,200,000`, `$1,200,000` or `24%`. A name ca
 - **The month by month model:** month 1 is paid in full. After each month, churn takes its share of customers and expansion grows what the rest pay.
 - **The headline LTV** uses every input you gave: the cap when there is one, and the discount rate when there is one. Month 1 is not discounted. The table lists each variant with its own LTV to CAC.
 - **The curve is not discounted**, so the break-even month is the same with or without a discount rate.
-- **When expansion is as large as churn**, each month is worth as much as the one before or more, and the sum has no end. The page shows no uncapped figure then and needs the cap. With the cap, it says the figure depends on the cap far more than usual.
+- **When expansion is as large as churn**, each month is worth as much as the one before or more, and the sum has no end. The page shows no uncapped figure then and needs the cap. With the cap, it says the figure depends on the cap far more than usual. The discounted figure is the one exception: with no cap it still has an end when (1 - monthly churn) x (1 + monthly expansion) is below 1 + monthly discount rate, so the page shows it and says the figure without the discount has no end. At zero churn the same holds for any discount rate above zero.
 - **Sensitivity** moves churn in the unit you typed it in. A step that takes churn below 0 or above 100, or margin outside -100 to 100, leaves that row out and says so.
 - **Segments** use the same formulas on each row's own spend, customers, revenue and churn. A segment with no revenue or churn of its own uses the overall figure and is marked. Margin, expansion, discount rate and cap are the overall ones. A row left wholly empty is skipped.
-- **Edge cases:** with zero customers there is no CAC, and the page says why. At zero churn there is no end to the lifetime, so it needs the cap. At 100% churn the lifetime is one month. With a gross margin of zero or below, the cost is never earned back and the page says "Never" and shows no month. When payback is not reached inside the cap, the page says so and shows no month. A discount rate of 0% changes nothing, and the page says that too.
+- **Edge cases:** with zero customers there is no CAC, and the page says why. At zero churn there is no end to the lifetime, so it needs the cap, apart from the discounted lifetime value described above. At 100% churn the lifetime is one month. With a gross margin of zero or below, the cost is never earned back and the page says "Never" and shows no month. When payback is not reached inside the cap, the page says so and shows no month. A discount rate of 0% changes nothing, and the page says that too.
 
 ## The example
 

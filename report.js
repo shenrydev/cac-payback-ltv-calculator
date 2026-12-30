@@ -199,6 +199,12 @@
       add("Break-even on the curve: " + m.breakEvenReason + " With churn counted, one customer's margin does not add up to CAC in that time.");
     add(m.lifetimeReason);
     add(m.ltvUncappedReason);
+    add(m.ltvDiscountedReason);
+    if (m.ltvUncappedReason && result.cap === null && m.ltvDiscounted !== null)
+      add(
+        "Lifetime value with no discount has no end here. Discounted at " + F.percent(result.discountTyped) +
+          " a year, each month counts for less than the one before, so the discounted figure is finite with no cap."
+      );
     if (m.ltvUncappedReason && result.cap !== null)
       add("The figures above use the cap of " + F.months(result.cap) + ", so they are finite. They depend on the cap far more than usual. Change it and watch them move.");
     add(m.ratioReason);

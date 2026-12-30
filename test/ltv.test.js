@@ -300,8 +300,13 @@ test("expansion exactly as large as churn makes every month worth the same", () 
   assert.equal(m.ltvCapped, 500); // 10 months x 50
   assert.equal(m.ltvUncapped, null);
   const open = C.metrics({ spend: 100, customers: 1, arpa: 100, margin: 50, churn: 0.5, growth: 1, discount: 0.1, cap: null });
-  assert.equal(open.ltv, null, "the cap is needed even with a discount rate");
-  assert.match(open.ltvReason, /Set a cap on lifetime/);
+  // Every month is 50, and a 10% monthly discount gives 50 / (1 - 1 / 1.1) = 550 with no cap.
+  near(open.ltv, 550, 1e-9);
+  assert.equal(open.ltvReason, "");
+  assert.match(open.ltvUncappedReason, /Set a cap on lifetime/);
+  const flat = C.metrics({ spend: 100, customers: 1, arpa: 100, margin: 50, churn: 0.5, growth: 1, discount: 0, cap: null });
+  assert.equal(flat.ltv, null, "a discount rate of zero does not end the sum");
+  assert.match(flat.ltvReason, /Set a cap on lifetime/);
 });
 
 test("two months with expansion, by hand", () => {
@@ -675,4 +680,86 @@ test("compute does not change what it was given", () => {
   const copy = JSON.parse(JSON.stringify(input));
   C.compute(input);
   assert.deepEqual(input, copy);
+});
+
+// Discounted lifetime value with no cap.
+
+// The discounted series added up term by term, as a check on the closed form.
+const discountedSum = (margin, keep, discount, terms) => {
+  let total = 0;
+  let month = margin;
+  for (let t = 0; t < terms; t++) {
+    total += month;
+    month *= keep / (1 + discount);
+  }
+  return total;
+};
+
+test("zero churn with a discount rate and no cap: the discounted figure is finite", () => {
+  // 50 a month for ever, discounted at 10% a year. d = 1.1^(1/12) - 1 = 0.00797414.
+  // LTV = 50 / (1 - 1 / 1.00797414) = 50 x 1.00797414 / 0.00797414 = 6,320.27.
+  const m = main({ churn: "0", discount: "10" });
+  near(m.ltvDiscounted, 6320.27, 0.01);
+  near(m.ltvDiscounted, discountedSum(50, 1, Math.pow(1.1, 1 / 12) - 1, 20000), 1e-6);
+  assert.equal(m.ltvDiscountedReason, "");
+  assert.equal(m.ltv, m.ltvDiscounted);
+  assert.equal(m.ltvKind, "discounted");
+  near(m.ratio, 6320.27 / 600, 1e-4);
+  // The figure without the discount still has no end, and says so.
+  assert.equal(m.ltvUncapped, null);
+  assert.equal(m.ltvUncappedReason, "Churn is zero, so the lifetime has no end. Set a cap on lifetime to get a figure.");
+});
+
+test("expansion above churn with a larger discount rate and no cap: the discounted figure is finite", () => {
+  // 12% a year churn, 15% expansion, 30% discount. A year of the plain series keeps
+  // 0.88 x 1.15 = 1.012, so it grows. Discounted it keeps 1.012 / 1.3 = 0.7785 a year.
+  const m = main({ churn: "12", churnUnit: "year", expansion: "15", discount: "30" });
+  const keep = Math.pow(0.88 * 1.15, 1 / 12);
+  const discount = Math.pow(1.3, 1 / 12) - 1;
+  assert.ok(keep > 1);
+  near(m.ltvDiscounted, 50 / (1 - keep / (1 + discount)), 1e-6);
+  near(m.ltvDiscounted, discountedSum(50, keep, discount, 20000), 1e-6);
+  assert.equal(m.ltvDiscountedReason, "");
+  assert.equal(m.ltv, m.ltvDiscounted);
+  assert.match(m.ltvUncappedReason, /grows without bound/);
+});
+
+test("expansion above churn and the discount rate together still needs the cap", () => {
+  // 0.88 x 1.5 = 1.32 a year, discounted at 30%: 1.32 / 1.3 is above 1.
+  const m = main({ churn: "12", churnUnit: "year", expansion: "50", discount: "30" });
+  assert.equal(m.ltvDiscounted, null);
+  assert.equal(m.ltv, null);
+  assert.equal(
+    m.ltvDiscountedReason,
+    "Expansion is as large as churn and the discount rate together, or larger, so lifetime value grows without bound even when discounted. Set a cap on lifetime to get a figure."
+  );
+  assert.equal(m.ltvReason, m.ltvDiscountedReason);
+  const capped = main({ churn: "12", churnUnit: "year", expansion: "50", discount: "30", cap: "60" });
+  assert.ok(capped.ltvDiscounted > 0);
+});
+
+test("a discount rate of zero does not rescue a series with no end", () => {
+  assert.equal(main({ churn: "0", discount: "0" }).ltvDiscounted, null);
+  assert.equal(main({ churn: "0", discount: "0" }).ltvDiscountedReason, "Churn is zero, so the lifetime has no end. Set a cap on lifetime to get a figure.");
+  assert.match(main({ churn: "1", churnUnit: "year", expansion: "20", discount: "0" }).ltvDiscountedReason, /^Expansion is as large as churn or larger/);
+});
+
+test("the discounted closed form with no cap matches the series added up, across many inputs", () => {
+  // A fixed spread of churn, expansion and discount, with no random numbers.
+  let checked = 0;
+  for (const churn of [0, 0.5, 2, 5, 20, 60]) {
+    for (const expansion of [0, 3, 15, 80, 400]) {
+      for (const discount of [1, 8, 30, 250]) {
+        const m = main({ churn: String(churn), expansion: String(expansion), discount: String(discount) });
+        const keep = (1 - churn / 100) * Math.pow(1 + expansion / 100, 1 / 12);
+        const d = Math.pow(1 + discount / 100, 1 / 12) - 1;
+        if (keep / (1 + d) < 0.999) {
+          const sum = discountedSum(50, keep, d, 40000);
+          assert.ok(Math.abs(m.ltvDiscounted - sum) <= 1e-6 * Math.max(1, sum), `${churn} ${expansion} ${discount}`);
+          checked++;
+        } else if (keep / (1 + d) >= 1) assert.equal(m.ltvDiscounted, null);
+      }
+    }
+  }
+  assert.ok(checked > 60);
 });

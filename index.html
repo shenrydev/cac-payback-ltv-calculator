@@ -359,7 +359,7 @@
           <li><strong>The headline LTV</strong> uses every input you gave: the cap when there is one, and the discount rate when there is one. The table lists each variant.</li>
           <li><strong>LTV to CAC</strong> = the headline LTV / CAC.</li>
           <li><strong>Break-even month</strong>: the first month where the added up expected margin from one customer reaches CAC. It counts churn and expansion and is not discounted. If that never happens inside the cap, the page says so and shows no month.</li>
-          <li><strong>When expansion is as large as churn</strong>, each month is worth as much as the one before or more, so the sum has no end. The page gives no uncapped figure then, and needs a cap.</li>
+          <li><strong>When expansion is as large as churn</strong>, each month is worth as much as the one before or more, so the sum has no end. The page gives no uncapped figure then, and needs a cap. The one exception is the discounted figure: with no cap it still has an end when (1 - monthly churn) x (1 + monthly expansion) is below 1 + monthly discount rate, and the page shows it.</li>
           <li><strong>Sensitivity</strong>: every figure again, with churn and gross margin each moved down and up by your step.</li>
           <li><strong>Segments</strong>: the same formulas on each row's own spend, customers, revenue and churn.</li>
         </ul>

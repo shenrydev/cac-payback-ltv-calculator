@@ -524,3 +524,33 @@ test("the README does not claim the break-even month is never earlier than payba
   assert.doesNotMatch(readme, /so it is never earlier\./);
   assert.match(readme, /With no expansion it is never earlier than the gross margin payback\. With expansion above churn it can be earlier/);
 });
+
+// Discounted lifetime value with no cap.
+
+test("zero churn, a discount rate and no cap: the page shows the discounted figure and says the plain one has no end", () => {
+  const result = run({ churn: "0", discount: "10" });
+  assert.equal(Report.verdict(result, F), "CAC $600. Paid back in 12 months on gross margin. Lifetime value $6,320, 10.5x CAC.");
+  assert.deepEqual(cardTexts(result), ["$600", "12 months", "No end", "$6,320", "10.5x"]);
+  assert.deepEqual(Report.ltvRows(result, F).map((row) => [row.label, row.text, row.used]), [
+    ["Not capped, not discounted", "No finite figure", false],
+    ["Discounted at 10% a year", "$6,320", true],
+  ]);
+  assert.deepEqual(Report.notes(result, F), [
+    "Churn is zero, so the lifetime has no end. Set a cap on lifetime to get a figure.",
+    "Lifetime value with no discount has no end here. Discounted at 10% a year, each month counts for less than the one before, so the discounted figure is finite with no cap.",
+  ]);
+});
+
+test("expansion above churn with a larger discount rate and no cap does not say the headline grows without bound", () => {
+  const result = run({ churn: "12", churnUnit: "year", expansion: "15", discount: "30" });
+  const text = Report.verdict(result, F);
+  assert.doesNotMatch(text, /No finite|without bound/);
+  assert.match(text, /Lifetime value \$[\d,]+, [\d.]+x CAC\.$/);
+  assert.match(Report.notes(result, F).join(" "), /Discounted at 30% a year, each month counts for less than the one before/);
+});
+
+test("expansion above churn and the discount rate together: the words name the discount rate", () => {
+  const result = run({ churn: "12", churnUnit: "year", expansion: "50", discount: "30" });
+  assert.match(Report.verdict(result, F), /No finite lifetime value\. Expansion is as large as churn and the discount rate together, or larger/);
+  assert.equal(cardTexts(result)[3], "No finite figure");
+});
