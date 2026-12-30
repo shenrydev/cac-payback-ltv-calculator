@@ -349,7 +349,7 @@ test("markup in a name becomes entities", () => {
 test("a web address in a name is broken so it does not become a link", () => {
   assert.equal(Report.escapeMarkdown("see https://bad.example now"), "see https\\://bad.example now");
   assert.equal(Report.escapeMarkdown("HTTP://x.example"), "HTTP\\://x.example");
-  assert.equal(Report.escapeMarkdown("mailto:a@b.example"), "mailto\\:a@b.example");
+  assert.equal(Report.escapeMarkdown("mailto:a@b.example"), "mailto\\:a\\@\u200bb.example");
   assert.equal(Report.escapeMarkdown("www.bad.example"), "www\\.bad.example");
 });
 
@@ -608,4 +608,39 @@ test("a churn so small that the lifetime is astronomical prints no exponent eith
   const result = run({ churn: "0.000000000000000000000000000001" });
   const words = [Report.verdict(result, F), Report.buildSummary(result, F)].join("\n");
   assert.doesNotMatch(words, /\de[+-]?\d/i);
+});
+
+// Mentions.
+
+test("an at sign is escaped, so a name cannot become a mention when the summary is pasted", () => {
+  // A backslash, and a zero width space between the sign and the name.
+  assert.equal(Report.escapeMarkdown("@someone"), "\\@\u200bsomeone");
+  assert.equal(Report.escapeMarkdown("cc @org/team now"), "cc \\@\u200borg/team now");
+  assert.equal(Report.escapeMarkdown("@@x"), "\\@\\@\u200bx");
+  assert.equal(Report.escapeMarkdown("5 @ 10"), "5 \\@ 10");
+  assert.equal(Report.escapeMarkdown("a@b.example"), "a\\@\u200bb.example");
+  assert.equal(Report.escapeMarkdown("@_x_"), "\\@\\_x\\_");
+  for (const text of ["@someone", "x @a @b", "@1", "(@who)", "@@@a", "\\@a"]) {
+    assert.doesNotMatch(Report.escapeMarkdown(text), /(^|[^\\])@|@[A-Za-z0-9]/, text);
+  }
+});
+
+test("a spend line or a segment named like a mention is escaped everywhere in the summary", () => {
+  const result = C.compute({
+    lines: [
+      { name: "@someone", amount: "600", included: true },
+      { name: "@org/team", amount: "50", included: false },
+    ],
+    customers: "1",
+    arpa: "100",
+    margin: "50",
+    churn: "5",
+    cap: "",
+    segments: [{ name: "@here", spend: "10", customers: "1", arpa: "", churn: "" }],
+  });
+  const summary = Report.buildSummary(result, F);
+  assert.ok(summary.includes("| Spend: \\@\u200bsomeone | $600, counted in CAC |"));
+  assert.ok(summary.includes("Left out: \\@\u200borg/team ($50)."));
+  assert.ok(summary.includes("| \\@\u200bhere | $10 |"));
+  assert.doesNotMatch(summary, /(^|[^\\])@|@[A-Za-z0-9]/);
 });

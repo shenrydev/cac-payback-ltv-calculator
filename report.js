@@ -39,6 +39,12 @@
       .replace(/\b(https?|ftp|mailto):/gi, "$1\\:")
       .replace(/\bwww\./gi, function (match) {
         return match.slice(0, 3) + "\\.";
+      })
+      // An "@" gets a backslash. Some sites turn "@name" into a mention after
+      // the Markdown is read, backslash or not, so a zero width space is put
+      // between the sign and a name that follows it. It does not show.
+      .replace(/@(?=([A-Za-z0-9])?)/g, function (match, next) {
+        return next ? "\\@\u200b" : "\\@";
       });
   }
 
