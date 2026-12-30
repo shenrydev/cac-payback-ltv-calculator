@@ -979,7 +979,9 @@ test("hostile line and segment names only ever land as plain text, escaped in Ma
   const summary = page.copied[0];
   assert.ok(summary.includes('| Spend: =HYPERLINK("http\\://bad.example")&lt;b&gt;x&lt;/b&gt; | $180,000, counted in CAC |'));
   assert.ok(summary.includes("| &lt;script&gt;alert(1)&lt;/script&gt;\\[x\\](y) | $90,000 | 60 |"));
-  assert.doesNotMatch(summary, /<|>/);
+  // The one piece of markup the summary may hold is the empty comment that splits an at sign from a name.
+  assert.ok(summary.includes("Left out: @<!-- -->SUM(1+1) ($60,000)."));
+  assert.doesNotMatch(summary.split("<!-- -->").join(""), /<|>/);
   page.click("save-csv");
   assert.deepEqual(page.downloads.map((file) => file.name), ["cac-payback-ltv-results.csv"]);
   const lines = page.downloads[0].text.split("\r\n");

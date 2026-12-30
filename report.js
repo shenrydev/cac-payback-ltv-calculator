@@ -40,12 +40,11 @@
       .replace(/\bwww\./gi, function (match) {
         return match.slice(0, 3) + "\\.";
       })
-      // An "@" gets a backslash. Some sites turn "@name" into a mention after
-      // the Markdown is read, backslash or not, so a zero width space is put
-      // between the sign and a name that follows it. It does not show.
-      .replace(/@(?=([A-Za-z0-9])?)/g, function (match, next) {
-        return next ? "\\@\u200b" : "\\@";
-      });
+      // A bare email address, or an at sign before a name, would become a
+      // link or a mention. Renderers join the text around a backslash or an
+      // entity again before they look for one, so neither stops it. An empty
+      // HTML comment does: it shows nothing and splits the text in two.
+      .replace(/@(?=[A-Za-z0-9])/g, "@<!-- -->");
   }
 
   var esc = escapeMarkdown;

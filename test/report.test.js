@@ -349,7 +349,7 @@ test("markup in a name becomes entities", () => {
 test("a web address in a name is broken so it does not become a link", () => {
   assert.equal(Report.escapeMarkdown("see https://bad.example now"), "see https\\://bad.example now");
   assert.equal(Report.escapeMarkdown("HTTP://x.example"), "HTTP\\://x.example");
-  assert.equal(Report.escapeMarkdown("mailto:a@b.example"), "mailto\\:a\\@\u200bb.example");
+  assert.equal(Report.escapeMarkdown("mailto:a@b.example"), "mailto\\:a@<!-- -->b.example");
   assert.equal(Report.escapeMarkdown("www.bad.example"), "www\\.bad.example");
 });
 
@@ -610,26 +610,31 @@ test("a churn so small that the lifetime is astronomical prints no exponent eith
   assert.doesNotMatch(words, /\de[+-]?\d/i);
 });
 
-// Mentions.
+// Mentions and email addresses.
 
-test("an at sign is escaped, so a name cannot become a mention when the summary is pasted", () => {
-  // A backslash, and a zero width space between the sign and the name.
-  assert.equal(Report.escapeMarkdown("@someone"), "\\@\u200bsomeone");
-  assert.equal(Report.escapeMarkdown("cc @org/team now"), "cc \\@\u200borg/team now");
-  assert.equal(Report.escapeMarkdown("@@x"), "\\@\\@\u200bx");
-  assert.equal(Report.escapeMarkdown("5 @ 10"), "5 \\@ 10");
-  assert.equal(Report.escapeMarkdown("a@b.example"), "a\\@\u200bb.example");
-  assert.equal(Report.escapeMarkdown("@_x_"), "\\@\\_x\\_");
-  for (const text of ["@someone", "x @a @b", "@1", "(@who)", "@@@a", "\\@a"]) {
-    assert.doesNotMatch(Report.escapeMarkdown(text), /(^|[^\\])@|@[A-Za-z0-9]/, text);
+test("an at sign before a name is split from it, so it cannot become a mention or a mail link when the summary is pasted", () => {
+  // A backslash or an entity does not stop it: renderers join the text again
+  // before they look for an address. An empty HTML comment shows nothing and does.
+  assert.equal(Report.escapeMarkdown("@someone"), "@<!-- -->someone");
+  assert.equal(Report.escapeMarkdown("cc @org/team now"), "cc @<!-- -->org/team now");
+  assert.equal(Report.escapeMarkdown("bob@evil.example"), "bob@<!-- -->evil.example");
+  assert.equal(Report.escapeMarkdown("a@b@c.example"), "a@<!-- -->b@<!-- -->c.example");
+  assert.equal(Report.escapeMarkdown("@@x"), "@@<!-- -->x");
+  assert.equal(Report.escapeMarkdown("5 @ 10"), "5 @ 10");
+  assert.equal(Report.escapeMarkdown("@_x_"), "@\\_x\\_");
+  for (const text of ["@someone", "x @a @b", "@1", "(@who)", "@@@a", "\\@a", "a@b.example"]) {
+    assert.doesNotMatch(Report.escapeMarkdown(text), /@[A-Za-z0-9]/, text);
+    assert.doesNotMatch(Report.escapeMarkdown(text), /&#64;|\u200b/, text);
   }
+  // The comment is the only markup the escape ever writes, and typed markup is still escaped.
+  assert.equal(Report.escapeMarkdown("<!-- x --> @a <b>"), "&lt;!-- x --&gt; @<!-- -->a &lt;b&gt;");
 });
 
-test("a spend line or a segment named like a mention is escaped everywhere in the summary", () => {
+test("a spend line or a segment named like a mention is split everywhere in the summary", () => {
   const result = C.compute({
     lines: [
       { name: "@someone", amount: "600", included: true },
-      { name: "@org/team", amount: "50", included: false },
+      { name: "pay@evil.example", amount: "50", included: false },
     ],
     customers: "1",
     arpa: "100",
@@ -639,8 +644,10 @@ test("a spend line or a segment named like a mention is escaped everywhere in th
     segments: [{ name: "@here", spend: "10", customers: "1", arpa: "", churn: "" }],
   });
   const summary = Report.buildSummary(result, F);
-  assert.ok(summary.includes("| Spend: \\@\u200bsomeone | $600, counted in CAC |"));
-  assert.ok(summary.includes("Left out: \\@\u200borg/team ($50)."));
-  assert.ok(summary.includes("| \\@\u200bhere | $10 |"));
-  assert.doesNotMatch(summary, /(^|[^\\])@|@[A-Za-z0-9]/);
+  assert.ok(summary.includes("| Spend: @<!-- -->someone | $600, counted in CAC |"));
+  assert.ok(summary.includes("Left out: pay@<!-- -->evil.example ($50)."));
+  assert.ok(summary.includes("| @<!-- -->here | $10 |"));
+  assert.doesNotMatch(summary, /@[A-Za-z0-9]/);
+  // Nothing else in the summary is markup.
+  assert.doesNotMatch(summary.split("<!-- -->").join(""), /<|>/);
 });
