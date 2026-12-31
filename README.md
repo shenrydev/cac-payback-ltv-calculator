@@ -14,7 +14,7 @@ There is a short page about it at [seankhenry.com/tools/cac-payback-ltv-calculat
 
 ## Screenshot
 
-[![The results for the made-up example: the line "CAC $4,500. Paid back in 11.3 months on gross margin. Lifetime value $12,111, 2.7x CAC.", five figures, the four output buttons, the definitions in use, payback counted three ways, lifetime value counted three ways with the headline variant marked, logo churn beside net revenue retention of 79.8% a year with its formula, the cohort table with an observed churn of 2.3% a month beside the typed 2.26%, and a line chart of the margin from one customer against CAC with the break-even month marked](screenshot.png)](https://shenrydev.github.io/cac-payback-ltv-calculator/)
+[![The results for the made-up example: the line "CAC $4,500. Paid back in 11.3 months on gross margin. Lifetime value $12,111, 2.7x CAC.", five figures, the four output buttons, the definitions in use with annual upfront billing named, payback counted each way with cash payback in month 1 beside a gross margin payback of 11.3 months, lifetime value counted three ways with the headline variant marked, logo churn beside net revenue retention of 79.8% a year with its formula, the cohort table with an observed churn of 2.3% a month beside the typed 2.26%, and a line chart of the margin from one customer against CAC with the break-even month marked](screenshot.png)](https://shenrydev.github.io/cac-payback-ltv-calculator/)
 
 The built-in example, with made-up numbers, at 1280 pixels wide.
 
@@ -22,14 +22,17 @@ The built-in example, with made-up numbers, at 1280 pixels wide.
 
 - **CAC with the definition spelled out:** type the sales and marketing spend for a period as one line, or split it into up to 8 spend lines that you name. Tick the lines your CAC counts. The results say which lines are in, which are left out, and what CAC would be with every line counted. That is how "fully loaded" and "paid only" stop being a guess.
 - **New customers, with an optional lag:** spend rarely turns into customers in the same period. Type a lag in months and the page states it in the definition and adds it to the time from spend to payback.
-- **Payback, three ways, each labelled:** gross margin payback, the simple revenue payback beside it, and the break-even month on a curve that counts churn and expansion.
+- **Payback, each way, each labelled:** gross margin payback, the simple revenue payback beside it, the break-even month on a curve that counts churn and expansion, and cash payback for the way you bill.
+- **Billing timing and cash payback:** pick monthly, quarterly or annual upfront billing. The page shows the month in which the cash collected from one customer reaches CAC, beside the gross margin payback, and the same on gross margin. It says in plain words that billing timing moves when cash arrives and does not change lifetime value.
+- **Early versus later churn:** an optional second churn rate for a customer's first months. You set how many months it holds for. After that the churn you typed applies. Lifetime, every lifetime value, the curve, the break-even month, the sensitivity table and the segments all use both. Leave it blank and every figure is what it was.
 - **Churn typed per month or per year:** a yearly figure is converted to a monthly one by compounding, and the page shows the conversion and says why it is not the yearly figure divided by 12.
 - **Expected lifetime with a cap you can see and change:** lifetime is 1 divided by monthly churn, so a tiny churn gives a lifetime of decades. The cap starts at 60 months as a round number to change, not as advice. Empty it for no cap.
 - **Lifetime value, margin based, with the formula shown:** not capped, capped, and discounted when you type a discount rate. The table marks which variant the headline uses.
 - **LTV to CAC:** the headline lifetime value divided by CAC.
 - **Optional expansion:** revenue growth per year for customers who stay. When expansion is as large as churn, lifetime value has no end, so the page says so and needs the cap, unless a discount rate outweighs the difference.
 - **Net revenue retention beside logo churn:** the page shows the net revenue retention for a year that your churn and expansion imply, with the formula. Or type a net revenue retention instead of expansion and the page works the expansion out, and shows the sum both ways. Typing both is refused in plain words.
-- **A cohort table to check the churn you typed:** paste one line per cohort (start month, customers at start, customers still active) and set the month the counts are as of. The page works out the monthly churn each cohort has had and the rate for all of them together, sets it beside the churn you typed, and offers a button to use the observed figure. A small cohort gets a note with its counts.
+- **Revenue churn from downgrades:** an optional contraction rate per month for customers who stay, counted apart from logo churn and netted against expansion. The net revenue retention view shows it with the formula.
+- **A cohort table to check the churn you typed:** paste one line per cohort (start month, customers at start, customers still active) and set the month the counts are as of. The page works out the monthly churn each cohort has had and the rate for all of them together, sets it beside the churn you typed, and offers a button to use the observed figure. A small cohort gets a note with its counts. When cohorts sit on both sides of the early months you typed, it also works out an early and a later rate and offers a second button to use both. When they do not, it says why.
 - **A month by month curve:** the margin one customer has brought in by each month, against CAC, with the break-even month marked. The chart has a text description and a table with the same figures.
 - **A sensitivity table:** every figure again with churn and gross margin moved down and up by steps you set.
 - **Segments side by side:** up to 6 segments, such as a channel or a plan, each with its own spend, customers, revenue per account and churn.
@@ -47,8 +50,8 @@ Open the [live demo](https://shenrydev.github.io/cac-payback-ltv-calculator/), o
 1. Type the sales and marketing spend for a period. Optional: add spend lines, name them, and untick the ones your CAC leaves out.
 2. Type the new customers won, and a lag in months if your spend takes time to turn into wins.
 3. Type the average revenue per account, per month or per year, and the gross margin.
-4. Type logo churn, per month or per year.
-5. Optional: expansion per year or net revenue retention per year (one or the other), a discount rate per year, and a different cap on lifetime.
+4. Type logo churn, per month or per year. Optional: an early logo churn and the number of months it applies for.
+5. Optional: expansion per year or net revenue retention per year (one or the other), contraction per month, a discount rate per year, a different cap on lifetime, and how customers are billed.
 6. Optional: steps for the sensitivity table, segments, and a cohort table with its as of month.
 7. Read the short answer and the definitions in use, then copy, download, print or share it.
 
@@ -71,6 +74,7 @@ One cohort per line: the month it started, the customers it started with, and ho
 - Up to 120 rows. A row that cannot be used is left out, and the page names it by line number.
 - Type the month the counts are as of in its own field, as `YYYY-MM`. The page never reads today's date, so the same table and month give the same figures on any day.
 - Nothing on the page changes until you press "Use the observed churn as the churn input". That types the observed rate into the churn field, per month.
+- For two rates, type the months the early churn applies for. The table needs at least one cohort that old or younger and one that is older. "Use the observed early and later churn" then types both rates in, per month. When the table cannot give two rates, the line beside the button says why.
 
 ## How this is worked out
 
@@ -98,6 +102,16 @@ One cohort per line: the month it started, the customers it started with, and ho
 | Observed monthly churn of a cohort | 1 - (still active / customers at start)^(1 / months elapsed) |
 | Observed monthly churn, all cohorts | the one rate c where customers at start x (1 - c)^(months elapsed), added up over the cohorts, equals the total still active |
 | Break-even month | the first month where the added up expected margin from one customer reaches CAC |
+| Share still a customer in month t, with an early churn for N months | (1 - early churn)^(t - 1) up to month N + 1, then (1 - early churn)^N x (1 - later churn)^(t - 1 - N) |
+| Expected lifetime, with an early churn | (1 - (1 - early churn)^N) / early churn + (1 - early churn)^N / later churn |
+| Observed early churn | the one monthly rate that fits the cohorts no older than N months |
+| Observed later churn | the one rate c where customers at start x (1 - early churn)^N x (1 - c)^(months elapsed - N), added up over the older cohorts, equals their total still active |
+| Contraction for a year | 1 - (1 - monthly contraction)^12 |
+| Monthly change in what a customer who stays pays | (1 + monthly expansion) x (1 - monthly contraction) - 1 |
+| Net revenue retention for a year, with contraction | (1 - yearly logo churn) x (1 + yearly expansion) x (1 - yearly contraction) |
+| Cash collected by month t | the expected revenue of every month covered by a payment made in month t or before. Payments fall in months 1, 1 + k, 1 + 2k and so on, with k = 1, 3 or 12 |
+| Cash payback | the first month where the cash collected from one customer reaches CAC |
+| Cash payback on gross margin | the first month where the cash collected x gross margin reaches CAC |
 
 - **CAC** counts only the lines you tick. "Fully loaded" usually means every line, pay and tools included. "Paid only" usually means media spend alone. The page does not pick for you. It shows which lines are in and what CAC would be with all of them.
 - **The lag** does not move any data. It tells the reader which customers belong with which spend: with a lag of 2, the customers won in the period that starts 2 months after the spend period starts. It is added to the payback to give the time from the spend itself.
@@ -111,8 +125,13 @@ One cohort per line: the month it started, the customers it started with, and ho
 - **Net revenue retention (NRR)** is what a group of customers pays after a year, as a share of what the same group paid at the start, with the ones who left counted as zero. The exact formula here is (1 - yearly logo churn) x (1 + yearly expansion). The only loss it counts is customers who leave, and expansion applies to everyone who stays. Definitions vary: some count downgrades apart, some leave out customers who left, and some measure a different period. Check which one a figure from elsewhere uses before typing it.
 - **Typing NRR instead of expansion** turns it back with the same formula: yearly expansion = NRR / (1 - yearly logo churn) - 1. It can come out below zero, which means the customers who stay pay less over time, and the model carries that through. It is one or the other. With both typed, the page shows no lifetime value, no curve and no break-even month until one is cleared, and says why. A typed NRR is turned into expansion once, with the churn as typed. The sensitivity rows and the segments keep that expansion and change only churn.
 - **The cohort table** gives an observed churn. For one cohort it is the steady monthly rate that takes the customers at start down to the ones still active over the months elapsed. Months are counted from the cohort's start month to the as of month you set, never from the device clock. For all cohorts together it is the one monthly rate that, applied to each cohort for its own months, leaves the same total still active. The page finds it by halving the range from 0% to 100% until it settles. A cohort that started with fewer than 20 customers gets a note with its counts and what one customer more or fewer would do to its rate. That 20 is a round number picked for the note. It is not a statistical test, and the page makes no claim about what the counts prove.
-- **Sensitivity** moves churn in the unit you typed it in. A step that takes churn below 0 or above 100, or margin outside -100 to 100, leaves that row out and says so.
-- **Segments** use the same formulas on each row's own spend, customers, revenue and churn. A segment with no revenue or churn of its own uses the overall figure and is marked. Margin, expansion, discount rate and cap are the overall ones. A row left wholly empty is skipped.
+- **Early and later churn:** the early rate is typed in the unit picked for churn. The early share of customers leaves after each of months 1 to N, and the churn you typed applies after every later month. Both blank, or either one blank, means one rate, and every figure is the same as before the early rate existed. An early rate with no months is not used, and the page says so under the months. Gross margin payback and simple revenue payback ignore churn, so they do not move. Net revenue retention uses the later rate, so it describes customers past their first N months.
+- **Two rates from the cohort table:** the early rate is fitted to the cohorts that are N months old or younger, the same way as the single rate. The later rate is then the one that, after N months at the early rate, leaves the older cohorts with the customers they still have. It needs a cohort on each side of N. When there is none on one side, when nobody is left in the younger cohorts, or when the older cohorts kept more customers than the early rate allows, the page gives no two rates and says which of these it is. The months are yours: the page does not search for the best N.
+- **Contraction** is revenue lost to downgrades by customers who stay, as a percent a month. It is not logo churn: nobody leaves. It is netted against expansion, so each month what a customer who stays pays is multiplied by (1 + monthly expansion) x (1 - monthly contraction). With it typed, net revenue retention gains a third factor, (1 - yearly contraction). A typed net revenue retention already counts downgrades, so with one typed the contraction changes the split the page shows between expansion and contraction and leaves lifetime value as it was.
+- **Cash payback** asks when the cash is in, not when the revenue is earned. A payment arrives at the start of the months it covers and is the expected revenue of those months, with churn and expansion counted. With annual upfront billing the first payment is twelve months of revenue in month 1. The figure on cash collected ignores margin, like the simple revenue payback. The figure on gross margin multiplies each payment by gross margin, and with monthly billing it is the break-even month on the curve.
+- **Billing timing does not change lifetime value.** It moves when the cash arrives, not how much is earned. Lifetime value, the curve and the break-even month are counted month by month as revenue is earned, so they are the same for all three billing choices.
+- **Sensitivity** moves churn in the unit you typed it in. With an early churn, the step moves the later rate and the early rate stays as typed. A step that takes churn below 0 or above 100, or margin outside -100 to 100, leaves that row out and says so.
+- **Segments** use the same formulas on each row's own spend, customers, revenue and churn. A segment with no revenue or churn of its own uses the overall figure and is marked. Margin, expansion, contraction, early churn, billing, discount rate and cap are the overall ones. A row left wholly empty is skipped.
 - **Edge cases:** with zero customers there is no CAC, and the page says why. At zero churn there is no end to the lifetime, so it needs the cap, apart from the discounted lifetime value described above. At 100% churn the lifetime is one month. With a gross margin of zero or below, the cost is never earned back and the page says "Never" and shows no month. When payback is not reached inside the cap, the page says so and shows no month. A discount rate of 0% changes nothing, and the page says that too.
 
 ## The example
@@ -146,9 +165,10 @@ One cohort per line: the month it started, the customers it started with, and ho
 | Expansion | 5% a year |
 | Discount rate | 10% a year |
 | Cap on lifetime | 60 months |
+| Billing | Annual upfront |
 | Cohort table | 6 cohorts, counted as of 2026-06 |
 
-The sensitivity steps are 4 points of yearly churn and 5 points of gross margin.
+The sensitivity steps are 4 points of yearly churn and 5 points of gross margin. The example types no early churn and no contraction. What each does to it is under "The three newer inputs, tried on the example" below.
 
 ### The definitions in use
 
@@ -158,8 +178,9 @@ The sensitivity steps are 4 points of yearly churn and 5 points of gross margin.
 - Churn is logo churn, the share of customers who leave. 24% a year is 2.26% a month, converted by compounding: 1 - (1 - 0.24)^(1/12). Dividing by 12 would give 2%, which is not the same thing.
 - Lifetime value is margin based: revenue x gross margin, added up over the expected lifetime. The headline figure is capped at 60 months and discounted at 10% a year.
 - Net revenue retention is (1 - yearly logo churn) x (1 + yearly expansion): 79.8% a year here. The only loss it counts is customers who leave. Definitions vary, so check which one a figure from elsewhere uses.
+- Billing is annual upfront. Each payment is 12 months of revenue, paid at the start of those months. Cash payback counts cash in the month it arrives. Lifetime value is counted as revenue is earned, so billing timing does not change it.
 
-### Payback, three ways
+### Payback, each way
 
 | Measure | How it is counted | Value |
 |---|---|---|
@@ -167,6 +188,10 @@ The sensitivity steps are 4 points of yearly churn and 5 points of gross margin.
 | Simple revenue payback | CAC / revenue per account each month. Ignores margin, so it is always the shorter one | 9 months |
 | Break-even month on the curve | The first month where one customer's added up margin reaches CAC, with churn and expansion counted | Month 13 |
 | From the spend to payback | Lag + gross margin payback | 13.3 months |
+| Cash payback, annual upfront billing | The first month where the cash collected from one customer reaches CAC, with churn and expansion counted. Each payment is 12 months of revenue, paid at the start of those months. Ignores margin | Month 1 |
+| Cash payback on gross margin, annual upfront billing | The same, with each payment x gross margin | Month 13 |
+
+Billing timing moves when the cash arrives, not how much is earned. Lifetime value, the curve and the break-even month are counted month by month as revenue is earned, so they are the same for monthly, quarterly and annual upfront billing.
 
 ### Lifetime value, each way
 
@@ -225,6 +250,8 @@ The example's cohort table, counted as of 2026-06. Like every number in the exam
 - LTV, capped = the first 60 months of expected margin added up = $14,524
 - LTV, discounted = the same months, each divided by its discount factor, added up = $12,111
 - LTV to CAC = $12,111 / $4,500 = 2.7x
+- Cash payback, annual upfront billing = month 1, the first month where the cash collected from one customer reaches $4,500
+- Cash payback on gross margin, annual upfront billing = month 13, the first month where the cash collected x 80% reaches $4,500
 
 ### Margin from one customer, month by month
 
@@ -269,6 +296,23 @@ The same inputs with churn moved by 4 points a year and gross margin moved by 5 
 | Sales led | $330,000 | 45 | $7,333 | $900 | 15% a year | 10.2 months | Month 11 | 41.4 months | $27,033 | 3.7x |
 | Partner | $120,000 | 15 | $8,000 | $700 | 20% a year | 14.3 months | Month 16 | 36.5 months | $18,657 | 2.3x |
 
+### The three newer inputs, tried on the example
+
+Each line changes the example in one way and leaves the rest as it is. Like the example, the numbers typed are made up.
+
+| Change to the example | Cash payback | Cash payback on gross margin | Break-even month | Expected lifetime, capped | LTV | LTV to CAC |
+|---|---|---|---|---|---|---|
+| None: billed annually, upfront | Month 1 | Month 13 | Month 13 | 33 months | $12,111 | 2.7x |
+| Billed quarterly | Month 10 | Month 13 | Month 13 | 33 months | $12,111 | 2.7x |
+| Billed monthly | Month 10 | Month 13 | Month 13 | 33 months | $12,111 | 2.7x |
+| Early logo churn of 60% a year for the first 3 months | Month 1 | Month 13 | Month 15 | 28.4 months | $10,430 | 2.3x |
+| Contraction of 0.5% a month | Month 1 | Month 13 | Month 13 | 33 months | $10,893 | 2.4x |
+
+- **Billing:** the three billing choices give the same $12,111. Only cash payback moves: month 1 when a year is paid upfront, month 10 when it is paid by the quarter or by the month.
+- **Early churn:** 60% a year is 7.35% a month, so 79.53% of customers are still there after the first 3 months. Lifetime value with no cap and no discount goes from $21,473 to $18,405.
+- **Early and later churn from the cohort table:** type 3 as the early months and the example's table gives this note: "Early and later: the 2 cohorts that are 3 months old or younger give an early rate of 2.17% a month. After 3 months at that rate, the 4 older cohorts need 2.39% a month to leave the customers still active." Type 12 instead and it says: "No cohort is older than 12 months, so the table cannot show a later rate. It needs a cohort that is older than that."
+- **Contraction:** 0.5% a month compounds to 5.84% a year. Expansion of 5% a year, contraction of 0.5% a month (5.84% a year) and logo churn of 24% a year is net revenue retention of 75.14%: (1 - 24%) x (1 + 5%) x (1 - 5.84%). Expansion net of contraction is -1.13% a year.
+
 ## Privacy
 
 Nothing you type is sent anywhere, and the browser enforces that.
@@ -285,9 +329,11 @@ Details and how to check it yourself are in [SECURITY.md](SECURITY.md).
 
 - It is arithmetic on your own numbers. It assumes churn, margin and revenue per account stay as they are, which is the part most likely to be wrong. It is not a forecast.
 - There are no benchmarks and no targets in it. The page never says whether a figure is good, and the example's numbers are made up.
-- One churn rate stands in for every month of a customer's life. Real churn is often higher early and lower later, which this model cannot show.
-- Churn here is logo churn. It is not revenue churn. Expansion is typed apart from it and applies to every customer who stays.
-- Net revenue retention is defined more than one way. The one here has no downgrades apart from customers who leave, so a figure from a billing system may not match it. It can be 0 to 1,100 percent a year, and the expansion it stands for can be -100 to 1,000 percent.
+- Churn is one steady rate, or two when you type an early one: a step from one rate to the other at a month you pick. Real churn changes more smoothly than that. The early months can be 1 to 600 and are whole months.
+- Churn here is logo churn. Revenue lost to downgrades is the contraction rate, typed apart from it, from 0 to 100 percent a month. It is one steady rate on every customer who stays. Expansion is typed apart from both.
+- Cash payback takes each payment as the expected revenue of the months it covers. It does not count that a customer who leaves part way through a prepaid term has already paid for the rest. It knows nothing of late payment, refunds, or a lower price for paying upfront. Three billing choices are offered, and every customer is billed the same way.
+- The early and later rates from the cohort table are two counts per cohort turned into two steady rates. With few cohorts on one side of the early months, a rate rests on very little. The page does not pick the early months for you.
+- Net revenue retention is defined more than one way. With no contraction typed, the one here has no downgrades apart from customers who leave, so a figure from a billing system may not match it. It can be 0 to 1,100 percent a year, and the expansion it stands for can be -100 to 1,000 percent.
 - The observed churn is two counts per cohort turned into one steady rate. It cannot see when in those months customers left, and a small cohort moves a lot with one customer. The page reports the counts and makes no claim about what they prove.
 - The cohort table can hold up to 120 rows and 6,000 characters. Months are whole months: a cohort that started in the as of month is left out, because no time has passed.
 - The lag is a label and an addition. The page does not move spend or customers between periods. You pick the right periods.
@@ -311,14 +357,14 @@ Needs Node 20 or newer. No install step.
 node --test
 ```
 
-There are 529 tests. They run on Linux and Windows on every push.
+There are 607 tests. They run on Linux and Windows on every push.
 
 ## Files
 
 | File | What it is |
 |---|---|
 | `index.html` | The page |
-| `ltv.js` | The math: CAC, payback, churn conversion, lifetime, lifetime value, the curve, sensitivity and segments. No DOM |
+| `ltv.js` | The math: CAC, payback, churn conversion, early and later churn, contraction, lifetime, lifetime value, the curve, cash payback, sensitivity and segments. No DOM |
 | `format.js` | Writes money, percents, months and ratios |
 | `share.js` | Packs the inputs into a link and reads them back, refusing anything malformed |
 | `csv.js` | Writes CSV text with formula cells made safe |
@@ -328,7 +374,7 @@ There are 529 tests. They run on Linux and Windows on every push.
 | `app.js` | Connects the fields to the math and writes the results |
 | `guard.js` | Keeps the page hidden if another site tries to embed it |
 | `style.css` | Styles, light and dark, and the print layout |
-| `test/ltv.test.js` | Tests for the math, with cases worked by hand and edge cases, net revenue retention and the cohort table |
+| `test/ltv.test.js` | Tests for the math, with cases worked by hand and edge cases, net revenue retention, the cohort table, and a month by month count that checks early churn, contraction and cash payback against the closed forms |
 | `test/format.test.js` | Tests for money, percents, months and ratios |
 | `test/share.test.js` | Tests for the link, with hostile input |
 | `test/csv.test.js` | Tests for the CSV writer and the rows of the download |
