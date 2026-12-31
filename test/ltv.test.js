@@ -1097,3 +1097,431 @@ test("the cohort table changes no figure on the page until its rate is typed int
   const used = C.compute(simple({ churn: withTable.cohorts.overall.percent, churnUnit: "month" }));
   near(used.churn, withTable.cohorts.overall.churn, 1e-6);
 });
+
+// Early and later churn.
+
+test("blank early churn, blank months, or only one of the two leaves every figure as it was", () => {
+  for (const changes of [{}, { cap: "60" }, { discount: "10", expansion: "5", cap: "24" }, { churn: "0", cap: "12" }]) {
+    const before = main(changes);
+    assert.deepEqual(main(Object.assign({ earlyChurn: "", earlyMonths: "" }, changes)), before);
+    assert.deepEqual(main(Object.assign({ earlyMonths: "3" }, changes)), before);
+    assert.deepEqual(main(Object.assign({ earlyChurn: "40" }, changes)), before);
+  }
+  // The same early rate as the later one is one rate, to the last digit that matters.
+  const same = main({ earlyChurn: "5", earlyMonths: "7" });
+  near(same.ltvUncapped, 1000, 1e-9);
+  near(same.lifetimeUncapped, 20, 1e-9);
+  assert.equal(same.breakEven, main().breakEven);
+});
+
+test("an early churn of 50% for one month, by hand", () => {
+  // Month 1 is paid in full. Half leave after it, then 5% a month.
+  // Lifetime = 1 + 0.5 / 0.05 = 11 months. LTV = 50 x 11 = 550.
+  const m = main({ earlyChurn: "50", earlyMonths: "1" });
+  near(m.lifetimeUncapped, 11);
+  near(m.ltvUncapped, 550);
+  assert.equal(m.ltv, m.ltvUncapped);
+  near(m.ratio, 550 / 600);
+  // The curve: 50, then 25, then 25 x 0.95.
+  near(m.curve[1], 50);
+  near(m.curve[2], 75);
+  near(m.curve[3], 98.75);
+  // 550 in all never reaches 600.
+  assert.equal(m.breakEven, null);
+  assert.equal(m.breakEvenReason, "Not reached within 600 months, the most this tool counts.");
+  // Payback on gross margin ignores churn, so it does not move.
+  assert.equal(m.paybackMargin, 12);
+});
+
+test("the cap cuts the early months too", () => {
+  // 20% for 2 months. Inside a cap of 2 only months 1 and 2 count: 50 x (1 + 0.8) = 90.
+  const two = main({ earlyChurn: "20", earlyMonths: "2", cap: "2" });
+  near(two.ltvCapped, 90);
+  near(two.lifetimeCapped, 1.8);
+  // A cap of 3 adds month 3 at 0.8 x 0.8: 50 x 2.44 = 122.
+  near(main({ earlyChurn: "20", earlyMonths: "2", cap: "3" }).ltvCapped, 122);
+  // A cap of 4 adds month 4 at 0.64 x 0.95: 50 x 3.048 = 152.4.
+  near(main({ earlyChurn: "20", earlyMonths: "2", cap: "4" }).ltvCapped, 152.4);
+  // Early months longer than the cap: the later rate is never reached.
+  near(main({ earlyChurn: "20", earlyMonths: "50", cap: "3" }).ltvCapped, 122);
+});
+
+test("the break-even month moves with the early churn", () => {
+  // CAC 300. One rate: 1000 x (1 - 0.95^n) reaches 300 at n = 7.
+  const lines = [{ name: "All", amount: "300", included: true }];
+  assert.equal(main({ lines }).breakEven, 7);
+  // Half leave after month 1: 50 + 500 x (1 - 0.95^n) reaches 300 at n = 14, which is month 15.
+  assert.equal(main({ lines, earlyChurn: "50", earlyMonths: "1" }).breakEven, 15);
+});
+
+test("an early churn of 100% leaves one month, whatever the later churn", () => {
+  const m = main({ earlyChurn: "100", earlyMonths: "2", churn: "0" });
+  assert.equal(m.lifetimeUncapped, 1);
+  assert.equal(m.ltvUncapped, 50);
+  assert.equal(m.ltvUncappedReason, "");
+});
+
+test("an early churn does not rescue a later churn of zero", () => {
+  const m = main({ earlyChurn: "30", earlyMonths: "2", churn: "0" });
+  assert.equal(m.lifetimeUncapped, null);
+  assert.equal(m.ltvUncapped, null);
+  assert.equal(m.ltvUncappedReason, "Churn is zero, so the lifetime has no end. Set a cap on lifetime to get a figure.");
+  // 0.7 x 0.7 = 0.49 of customers stay for good: 1 + 0.7 + 0.49 x 10 = 6.6 months inside a cap of 12.
+  near(main({ earlyChurn: "30", earlyMonths: "2", churn: "0", cap: "12" }).lifetimeCapped, 6.6);
+});
+
+test("the early churn is typed in the unit of the churn", () => {
+  const yearly = C.compute(simple({ churn: "24", churnUnit: "year", earlyChurn: "60", earlyMonths: "3" }));
+  near(yearly.early, 1 - Math.pow(0.4, 1 / 12));
+  near(yearly.earlyAnnual, 0.6);
+  const monthly = C.compute(simple({ churn: String(100 * (1 - Math.pow(0.76, 1 / 12))), earlyChurn: String(100 * (1 - Math.pow(0.4, 1 / 12))), earlyMonths: "3" }));
+  near(monthly.main.ltvUncapped, yearly.main.ltvUncapped, 1e-6);
+});
+
+test("an early churn with no months is not used, and the page says so under the months", () => {
+  const result = C.compute(simple({ earlyChurn: "40" }));
+  assert.equal(result.earlyUsed, false);
+  assert.equal(result.errors.earlyMonths, "Type how many months the early churn applies for. Until then the page uses the one churn rate.");
+  assert.equal(result.errors.earlyChurn, "");
+  // Months alone are no mistake: they ask the cohort table for two rates.
+  assert.equal(C.compute(simple({ earlyMonths: "3" })).errors.earlyMonths, "");
+});
+
+for (const [key, value] of [["earlyChurn", "-1"], ["earlyChurn", "101"], ["earlyChurn", "abc"], ["earlyMonths", "0"], ["earlyMonths", "2.5"], ["earlyMonths", "601"], ["earlyMonths", "1e2"], ["contraction", "-1"], ["contraction", "100.1"], ["contraction", "<b>"]]) {
+  test(`${key} typed as ${JSON.stringify(value)} is treated as blank, with a message`, () => {
+    const result = C.compute(simple({ earlyChurn: "10", earlyMonths: "2", [key]: value }));
+    assert.notEqual(result.errors[key], "");
+    assert.doesNotMatch(result.errors[key], /abc|<b>/);
+    if (key !== "contraction") assert.equal(result.earlyUsed, false);
+    else assert.equal(result.contraction, null);
+    assert.ok(isFinite(result.main.ltv));
+  });
+}
+
+test("the sensitivity rows and the segments use the early churn, and the step moves the later one", () => {
+  const result = C.compute(simple({ earlyChurn: "50", earlyMonths: "1", churnStep: "1", segments: [{ name: "A", spend: "100", customers: "1", arpa: "", churn: "10" }] }));
+  // Later churn 4%, 5% and 6%: LTV = 50 x (1 + 0.5 / c).
+  near(result.sensitivity.rows[0].metrics.ltv, 50 * (1 + 0.5 / 0.04));
+  near(result.sensitivity.rows[1].metrics.ltv, 550);
+  near(result.sensitivity.rows[2].metrics.ltv, 50 * (1 + 0.5 / 0.06));
+  near(result.segments[0].metrics.ltv, 50 * (1 + 0.5 / 0.1));
+});
+
+// Early and later churn from the cohort table.
+
+test("two rates from cohorts of different ages, by hand", () => {
+  // As of 2026-06 with 2 early months. The 2 month old cohort went 100 to 81: 10% a month.
+  // The 3 month old cohort went 1000 to 810 in 2 months at that rate, then to 405: 50% in its third month.
+  const read = C.readCohorts("2026-04, 100, 81\n2026-03, 1000, 405", "2026-06", 2);
+  near(read.split.early, 0.1);
+  near(read.split.later, 0.5);
+  assert.equal(read.split.percentEarly, "10");
+  assert.equal(read.split.percentLater, "50");
+  assert.deepEqual([read.split.months, read.split.young, read.split.old], [2, 1, 1]);
+  assert.equal(read.splitReason, "");
+  // The single rate for all of them is still there.
+  assert.ok(read.overall.churn > 0.1 && read.overall.churn < 0.5);
+});
+
+test("the two rates do leave each side of the table with the customers it has", () => {
+  const text = "2025-07, 400, 150\n2025-10, 300, 140\n2026-01, 500, 260\n2026-03, 200, 120\n2026-04, 150, 105\n2026-05, 90, 80";
+  const read = C.readCohorts(text, "2026-06", 3);
+  const { early, later } = read.split;
+  let young = 0;
+  let old = 0;
+  read.rows.forEach((row) => {
+    if (row.months <= 3) young += row.atStart * Math.pow(1 - early, row.months);
+    else old += row.atStart * Math.pow(1 - early, 3) * Math.pow(1 - later, row.months - 3);
+  });
+  near(young, 120 + 105 + 80, 1e-6);
+  near(old, 150 + 140 + 260, 1e-6);
+  assert.ok(early > later, "this table loses customers faster early on");
+});
+
+test("when the table cannot give two rates it says why, and gives none", () => {
+  const table = "2026-04, 100, 81\n2026-03, 1000, 405";
+  const none = C.readCohorts(table, "2026-06");
+  assert.equal(none.split, null);
+  assert.equal(none.splitReason, "Type how many months the early churn applies for, and the page will look for an early and a later rate in this table.");
+  assert.equal(C.readCohorts(table, "2026-06", null).split, null);
+  const allOld = C.readCohorts(table, "2026-06", 1);
+  assert.equal(allOld.split, null);
+  assert.equal(allOld.splitReason, "Every cohort is older than 1 month, so the table cannot tell the early rate from the later one. It needs a cohort that is 1 month old or younger.");
+  const allYoung = C.readCohorts(table, "2026-06", 3);
+  assert.equal(allYoung.split, null);
+  assert.equal(allYoung.splitReason, "No cohort is older than 3 months, so the table cannot show a later rate. It needs a cohort that is older than that.");
+  // The older cohort kept 900 of 1000, more than 10% a month for 2 months allows.
+  const noFit = C.readCohorts("2026-04, 100, 81\n2026-03, 1000, 900", "2026-06", 2);
+  assert.equal(noFit.split, null);
+  assert.match(noFit.splitReason, /^The older cohorts kept more customers than the early rate of the younger ones allows, so two steady rates do not fit this table\./);
+  // Everybody in the young cohort left, so nothing is known about later.
+  const gone = C.readCohorts("2026-04, 100, 0\n2026-03, 1000, 0", "2026-06", 2);
+  assert.equal(gone.split, null);
+  assert.match(gone.splitReason, /^Nobody is left in the cohorts that are 2 months old or younger/);
+  // With no usable table there is nothing to say.
+  assert.equal(C.readCohorts("", "2026-06", 2).splitReason, "");
+  assert.equal(C.readCohorts(table, "", 2).split, null);
+});
+
+test("the edges of the later rate: nobody else left is 0%, and everybody left is 100%", () => {
+  assert.equal(C.readCohorts("2026-04, 100, 81\n2026-03, 1000, 810", "2026-06", 2).split.later, 0);
+  assert.equal(C.readCohorts("2026-04, 100, 81\n2026-03, 1000, 0", "2026-06", 2).split.later, 1);
+  assert.equal(C.readCohorts("2026-04, 100, 100\n2026-03, 1000, 1000", "2026-06", 2).split.early, 0);
+});
+
+test("the two observed rates change no figure until they are typed in", () => {
+  const table = { cohorts: "2026-04, 100, 81\n2026-03, 1000, 405", asOf: "2026-06" };
+  const result = C.compute(simple(Object.assign({ earlyMonths: "2" }, table)));
+  assert.deepEqual(result.main, main());
+  assert.equal(result.cohorts.split.percentEarly, "10");
+  const typed = C.compute(simple(Object.assign({ earlyMonths: "2", earlyChurn: result.cohorts.split.percentEarly, churn: result.cohorts.split.percentLater }, table)));
+  // 1 + 0.9 + 0.81 / 0.5 = 3.52 months.
+  near(typed.main.lifetimeUncapped, 3.52, 1e-6);
+});
+
+// Contraction: revenue lost to downgrades by customers who stay.
+
+test("contraction is netted against expansion, by hand", () => {
+  // 5% churn and 10% contraction a month: each month is 0.95 x 0.9 = 0.855 of the one before.
+  const m = main({ contraction: "10" });
+  near(m.ltvUncapped, 50 / 0.145);
+  near(m.curve[2], 50 + 50 * 0.855);
+  // Logo churn is not touched, so the lifetime is the same.
+  assert.equal(m.lifetimeUncapped, 20);
+  assert.equal(m.paybackMargin, 12);
+});
+
+test("blank contraction leaves every figure as it was, and 0% changes nothing", () => {
+  assert.deepEqual(main({ contraction: "" }), main());
+  assert.deepEqual(C.compute(simple({ contraction: "" })).nrr, C.compute(simple()).nrr);
+  near(main({ contraction: "0" }).ltvUncapped, 1000);
+  near(main({ contraction: "0", expansion: "30", cap: "24" }).ltvCapped, main({ expansion: "30", cap: "24" }).ltvCapped);
+});
+
+test("contraction that cancels expansion gives the figures of neither", () => {
+  // 3% a month of contraction against expansion of 1 / 0.97^12 - 1 a year.
+  const expansion = String((Math.pow(1 / 0.97, 12) - 1) * 100);
+  near(main({ contraction: "3", expansion }).ltvUncapped, 1000, 1e-6);
+});
+
+test("net revenue retention with contraction, by hand", () => {
+  // Churn 20% a year, expansion 10% a year, contraction 1% a month.
+  // Contraction for a year = 1 - 0.99^12 = 0.113615. NRR = 0.8 x 1.1 x 0.886385 = 0.780019.
+  const result = yearly({ expansion: "10", contraction: "1" });
+  near(result.contractionAnnual, 0.113615, 1e-6);
+  near(result.nrr, 0.780019, 1e-6);
+  near(result.expansionNet, (1.1 * Math.pow(0.99, 12) - 1) * 100);
+  near(result.growthNet, Math.pow(1.1, 1 / 12) * 0.99 - 1);
+  assert.equal(result.growth, C.monthlyGrowth(0.1));
+  // A year of the series keeps exactly the net revenue retention.
+  near(Math.pow((1 - result.churn) * (1 + result.growthNet), 12), result.nrr);
+  // With no expansion: 0.8 x 0.886385.
+  near(yearly({ contraction: "1" }).nrr, 0.8 * Math.pow(0.99, 12));
+});
+
+test("a typed net revenue retention already counts downgrades, so contraction changes the split and not the value", () => {
+  const plain = yearly({ nrr: "70" });
+  const split = yearly({ nrr: "70", contraction: "1" });
+  near(split.main.ltvUncapped, plain.main.ltvUncapped, 1e-6);
+  assert.equal(split.nrr, 0.7);
+  // Expansion before contraction: 0.7 / 0.8 / 0.99^12 - 1.
+  near(split.expansionUsed, (0.7 / 0.8 / Math.pow(0.99, 12) - 1) * 100, 1e-6);
+  near(split.expansionNet, -12.5, 1e-6);
+});
+
+test("net revenue retention at 100% contraction, or one that needs too much expansion, is not used and says why", () => {
+  const all = yearly({ nrr: "70", contraction: "100" });
+  assert.equal(all.expansionFrom, "unusable");
+  assert.equal(all.errors.nrr, "At 100% contraction nothing is left to grow, so this says nothing about expansion. It is not used.");
+  const much = yearly({ nrr: "900", contraction: "20" });
+  assert.equal(much.expansionFrom, "unusable");
+  assert.equal(much.errors.nrr, "With this churn and contraction, that means expansion above 1,000% a year, which is more than this tool takes. It is not used.");
+  // 100% contraction alone leaves the first month only.
+  assert.equal(main({ contraction: "100" }).ltvUncapped, 50);
+});
+
+// Billing timing and cash payback.
+
+test("cash payback by billing choice, by hand", () => {
+  // 100 a month, 5% churn, CAC 600. Cash collected through month n is 2000 x (1 - 0.95^n).
+  // Monthly: 603 by month 7. Quarterly: the payment at month 7 covers months 7 to 9, 740 by then,
+  // and the one before it only reached 530. Annual upfront: the first payment is 919.
+  assert.equal(main({ billing: "month" }).cashRevenue, 7);
+  assert.equal(main({ billing: "quarter" }).cashRevenue, 7);
+  assert.equal(main({ billing: "year" }).cashRevenue, 1);
+  // On gross margin it is 1000 x (1 - 0.95^n), which passes 600 at n = 18.
+  // Quarterly payments land in months 1, 4, 7, 10, 13 and 16, and the one in month 16 covers month 18.
+  // Annual: 460 from the first payment, 708 with the second, in month 13.
+  assert.equal(main({ billing: "month" }).cashMargin, 18);
+  assert.equal(main({ billing: "quarter" }).cashMargin, 16);
+  assert.equal(main({ billing: "year" }).cashMargin, 13);
+});
+
+test("with monthly billing, cash payback on gross margin is the break-even month", () => {
+  for (const changes of [{}, { expansion: "20" }, { cap: "30" }, { churn: "1", cap: "" }, { earlyChurn: "30", earlyMonths: "2", lines: [{ amount: "200" }] }, { contraction: "2", lines: [{ amount: "150" }] }]) {
+    const m = main(changes);
+    assert.equal(m.cashMargin, m.breakEven, JSON.stringify(changes));
+    assert.equal(m.cashMarginReason, m.breakEvenReason, JSON.stringify(changes));
+  }
+});
+
+test("billing timing changes cash payback and nothing else", () => {
+  for (const changes of [{}, { cap: "60", discount: "10", expansion: "5" }, { earlyChurn: "30", earlyMonths: "2", contraction: "1" }]) {
+    const monthly = main(Object.assign({ billing: "month" }, changes));
+    for (const billing of ["quarter", "year"]) {
+      const other = main(Object.assign({ billing }, changes));
+      const strip = (m) => Object.assign({}, m, { cashRevenue: null, cashMargin: null, cashRevenueReason: "", cashMarginReason: "" });
+      assert.deepEqual(strip(other), strip(monthly), billing);
+      assert.ok(other.cashRevenue <= monthly.cashRevenue);
+    }
+  }
+});
+
+test("billing left out, blank or unknown is monthly", () => {
+  for (const billing of [undefined, "", "weekly", 12, null, "YEAR", { toString: () => "year" }]) {
+    const result = C.compute(simple({ billing }));
+    assert.equal(result.billing, "month");
+    assert.equal(result.billingMonths, 1);
+    assert.equal(result.main.cashRevenue, 7);
+  }
+  assert.equal(C.compute(simple({ billing: "quarter" })).billingMonths, 3);
+  assert.equal(C.compute(simple({ billing: "year" })).billingMonths, 12);
+});
+
+test("cash payback has no month when there is none, and says why", () => {
+  // Inside a cap of 6 the cash collected is 530, short of 600.
+  const capped = main({ cap: "6", billing: "year" });
+  assert.equal(capped.cashRevenue, null);
+  assert.equal(capped.cashRevenueReason, "Not reached within the cap of 6 months.");
+  // A payment that runs past the cap counts only the months inside it: 7 months is 603.
+  assert.equal(main({ cap: "7", billing: "year" }).cashRevenue, 1);
+  const noMargin = main({ margin: "0", billing: "quarter" });
+  assert.equal(noMargin.cashRevenue, 7);
+  assert.equal(noMargin.cashMargin, null);
+  assert.equal(noMargin.cashMarginReason, "Margin per account is zero or below, so the cost is never earned back.");
+  const noRevenue = main({ arpa: "0" });
+  assert.equal(noRevenue.cashRevenue, null);
+  assert.equal(noRevenue.cashRevenueReason, "Revenue per account is zero, so the cost is never earned back.");
+  const free = main({ lines: [{ amount: "0" }] });
+  assert.deepEqual([free.cashRevenue, free.cashMargin], [0, 0]);
+  const none = main({ customers: "0" });
+  assert.deepEqual([none.cashRevenue, none.cashRevenueReason, none.cashMargin, none.cashMarginReason], [null, "", null, ""]);
+  const both = main({ expansion: "5", nrr: "90" });
+  assert.equal(both.cashRevenue, null);
+  assert.match(both.cashRevenueReason, /^Expansion and net revenue retention are both typed/);
+});
+
+// The brute-force check. Every figure that the three inputs above touch is
+// worked out again here, one customer and one month at a time, with no
+// closed form, and set beside what the page gives.
+
+function byHand(o) {
+  // o: arpa, marginPercent, cac, churn, early, earlyMonths, growth, contraction,
+  // discount (monthly, or null), cap (or null), every (months per payment).
+  const months = o.cap === null ? 20000 : o.cap;
+  let customers = 1; // the share still a customer in this month
+  let price = 1; // what one of them pays, as a share of the first month
+  let revenue = 0;
+  let lifetime = 0;
+  let discounted = 0;
+  let factor = 1;
+  const earned = [0];
+  for (let t = 1; t <= months; t++) {
+    const paid = o.arpa * customers * price;
+    revenue += paid;
+    lifetime += customers;
+    discounted += (paid * o.marginPercent) / 100 / factor;
+    if (t <= 600) earned.push(revenue);
+    customers *= 1 - (t <= o.earlyMonths ? o.early : o.churn);
+    price *= (1 + o.growth) * (1 - o.contraction);
+    if (o.discount !== null) factor *= 1 + o.discount;
+    // Nobody is left, so no later month adds anything.
+    if (customers === 0) {
+      while (earned.length <= 600) earned.push(revenue);
+      break;
+    }
+  }
+  const horizon = o.cap === null ? 600 : o.cap;
+  // The first month the added up margin reaches CAC.
+  let breakEven = null;
+  for (let t = 1; t <= horizon && breakEven === null; t++) if ((earned[t] * o.marginPercent) / 100 >= o.cac * (1 - 1e-9)) breakEven = t;
+  // Cash: walk the months, and take a payment whenever one falls due.
+  let cash = 0;
+  let cashRevenue = null;
+  let cashMargin = null;
+  for (let t = 1; t <= horizon; t++) {
+    if ((t - 1) % o.every === 0) cash = earned[Math.min(t + o.every - 1, horizon)];
+    if (cashRevenue === null && cash >= o.cac * (1 - 1e-9)) cashRevenue = t;
+    if (cashMargin === null && (cash * o.marginPercent) / 100 >= o.cac * (1 - 1e-9)) cashMargin = t;
+  }
+  return { ltv: (revenue * o.marginPercent) / 100, lifetime, discounted, breakEven, cashRevenue, cashMargin, earned };
+}
+
+test("early churn, contraction and billing match a month by month count, across many inputs", () => {
+  // A fixed spread, with no random numbers. Each case is worked with no cap and with a cap.
+  let checked = 0;
+  let split = 0;
+  const close = (actual, expected, label) => assert.ok(Math.abs(actual - expected) <= 1e-6 * Math.max(1, Math.abs(expected)), `${label}: ${actual} is not ${expected}`);
+  for (const churn of [0.5, 3, 12, 100])
+    for (const [early, earlyMonths] of [["", ""], ["0", "4"], ["9", "1"], ["25", "3"], ["100", "2"], ["2", "24"]])
+      for (const expansion of ["", "20", "150"])
+        for (const contraction of ["", "0.8", "6"])
+          for (const discount of ["", "12"])
+            for (const cap of ["", "5", "36"])
+              for (const billing of ["month", "quarter", "year"])
+                for (const spend of ["90", "700"]) {
+                  const label = [churn, early, earlyMonths, expansion, contraction, discount, cap, billing, spend].join(" ");
+                  const result = C.compute(simple({ lines: [{ amount: spend }], churn: String(churn), earlyChurn: early, earlyMonths, expansion, contraction, discount, cap, billing }));
+                  const m = result.main;
+                  const o = {
+                    arpa: 100,
+                    marginPercent: 50,
+                    cac: Number(spend),
+                    churn: churn / 100,
+                    early: early === "" ? 0 : Number(early) / 100,
+                    earlyMonths: early === "" ? 0 : Number(earlyMonths),
+                    growth: expansion === "" ? 0 : Math.pow(1 + Number(expansion) / 100, 1 / 12) - 1,
+                    contraction: contraction === "" ? 0 : Number(contraction) / 100,
+                    discount: discount === "" ? null : Math.pow(1 + Number(discount) / 100, 1 / 12) - 1,
+                    cap: cap === "" ? null : Number(cap),
+                    every: { month: 1, quarter: 3, year: 12 }[billing],
+                  };
+                  // What a later month is worth as a share of the one before, to tell whether the sum has an end.
+                  const keep = (1 - o.churn) * (1 + o.growth) * (1 - o.contraction);
+                  const dead = o.earlyMonths > 0 && o.early === 1;
+                  const ends = dead || keep < 0.9985;
+                  const endsDiscounted = dead || keep / (1 + (o.discount || 0)) < 0.9985;
+                  const hand = byHand(o);
+                  if (o.cap !== null) {
+                    close(m.ltvCapped, hand.ltv, "capped " + label);
+                    close(m.lifetimeCapped, hand.lifetime, "lifetime capped " + label);
+                    if (o.discount !== null) close(m.ltvDiscounted, hand.discounted, "discounted " + label);
+                  } else {
+                    if (ends) close(m.ltvUncapped, hand.ltv, "uncapped " + label);
+                    else if (keep >= 1) assert.equal(m.ltvUncapped, null, label);
+                    close(m.lifetimeUncapped, hand.lifetime, "lifetime " + label);
+                    if (o.discount !== null && endsDiscounted) close(m.ltvDiscounted, hand.discounted, "discounted " + label);
+                  }
+                  for (let t = 0; t <= m.horizon; t += 7) close(m.curve[t], hand.earned[t] / 2, "curve " + t + " " + label);
+                  assert.equal(m.breakEven, hand.breakEven, "break-even " + label);
+                  assert.equal(m.cashRevenue, hand.cashRevenue, "cash " + label);
+                  assert.equal(m.cashMargin, hand.cashMargin, "cash on margin " + label);
+                  assert.equal(result.earlyUsed, early !== "");
+                  if (early !== "") split++;
+                  checked++;
+                }
+  assert.equal(checked, 4 * 6 * 3 * 3 * 2 * 3 * 3 * 2);
+  assert.ok(split > 6000);
+});
+
+test("the sensitivity rows match the month by month count too", () => {
+  const result = C.compute(simple({ lines: [{ amount: "250" }], churn: "4", churnStep: "2", marginStep: "10", earlyChurn: "15", earlyMonths: "3", contraction: "1", expansion: "10", cap: "48", billing: "quarter" }));
+  assert.equal(result.sensitivity.rows.length, 9);
+  result.sensitivity.rows.forEach((row) => {
+    const hand = byHand({ arpa: 100, marginPercent: row.margin, cac: 250, churn: row.churn / 100, early: 0.15, earlyMonths: 3, growth: Math.pow(1.1, 1 / 12) - 1, contraction: 0.01, discount: null, cap: 48, every: 3 });
+    near(row.metrics.ltvCapped, hand.ltv, 1e-6);
+    assert.equal(row.metrics.breakEven, hand.breakEven);
+    assert.equal(row.metrics.cashRevenue, hand.cashRevenue);
+    assert.equal(row.metrics.cashMargin, hand.cashMargin);
+  });
+});

@@ -9,6 +9,18 @@
 //     m x ((1 - c) x (1 + g))^(t - 1)        with m = revenue x gross margin.
 //   The discounted variant divides month t by (1 + d)^(t - 1).
 // Every figure the page shows is a sum of that series, in closed form.
+// Three optional inputs change the series, and each leaves it exactly as it
+// was when blank:
+//   early churn      a second churn rate e for the first N months. The share
+//                    that leaves after each of months 1 to N is e, and after
+//                    every later month it is c.
+//   contraction      a monthly rate k by which the revenue of those who stay
+//                    shrinks. It is netted against expansion, so the growth
+//                    the series uses is (1 + g) x (1 - k) - 1.
+//   billing          monthly, quarterly or annual upfront. A payment arrives
+//                    at the start of the months it covers and is the expected
+//                    revenue of those months, so the total is the same and
+//                    only the timing moves. Lifetime value does not change.
 (function (root) {
   "use strict";
 
@@ -35,6 +47,8 @@
   // The cap the page starts with. It is a starting value to change, not advice.
   var DEFAULT_CAP = "60";
   var DEFAULT_LINE = "Sales and marketing spend";
+  // How customers are billed, and how many months one payment covers.
+  var BILLING = { month: 1, quarter: 3, year: 12 };
   var CURRENCIES = ["USD", "EUR", "GBP", "CAD", "AUD"];
 
   function isNumber(value) {
@@ -116,6 +130,10 @@
       segments: [],
       cohorts: "",
       asOf: "",
+      earlyChurn: "",
+      earlyMonths: "",
+      contraction: "",
+      billing: "month",
     };
   }
 
@@ -133,9 +151,10 @@
     var source = input && typeof input === "object" ? input : {};
     var state = emptyState();
     if (CURRENCIES.indexOf(source.currency) !== -1) state.currency = source.currency;
-    ["customers", "lag", "arpa", "margin", "churn", "expansion", "nrr", "discount", "churnStep", "marginStep", "asOf"].forEach(function (key) {
+    ["customers", "lag", "arpa", "margin", "churn", "expansion", "nrr", "discount", "churnStep", "marginStep", "asOf", "earlyChurn", "earlyMonths", "contraction"].forEach(function (key) {
       state[key] = cleanText(source[key], MAX_TEXT);
     });
+    if (source.billing === "quarter" || source.billing === "year") state.billing = source.billing;
     state.cap = source.cap === undefined ? DEFAULT_CAP : cleanText(source.cap, MAX_TEXT);
     state.cohorts = cleanBlock(source.cohorts, MAX_COHORT_TEXT);
     state.arpaUnit = unit(source.arpaUnit);
@@ -181,6 +200,31 @@
     return (1 - Math.pow(q, n)) / (1 - q);
   }
 
+  // The sum of a series that starts at 1, is multiplied by `first` after each
+  // of its first `n` terms and by `later` after every term from then on,
+  // over `cap` terms, or over all of them when `cap` is null. Returns null
+  // when the sum has no end.
+  function twoPhase(first, n, later, cap) {
+    var head = geometric(first, cap === null ? n : Math.min(n, cap));
+    if (cap !== null && cap <= n) return head;
+    var start = Math.pow(first, n);
+    if (cap !== null) return head + start * geometric(later, cap - n);
+    // Nothing is left after the first terms, so the rest adds nothing.
+    if (start === 0) return head;
+    return later < 1 ? head + start / (1 - later) : null;
+  }
+
+  // The first month in which the cash collected so far reaches `cac`.
+  // `earned` is what has been earned by the end of each month. A payment
+  // arrives at the start of months 1, 1 + every, 1 + 2 x every and so on,
+  // and is what is earned over the months it covers.
+  function cashMonth(earned, cac, every, horizon) {
+    for (var t = 1; t <= horizon; t += every) {
+      if (earned[Math.min(t + every - 1, horizon)] >= cac * (1 - 1e-12)) return t;
+    }
+    return null;
+  }
+
   var NO_CUSTOMERS = "No customers were won, so there is nothing to divide the spend by.";
   var NO_MARGIN = "Margin per account is zero or below, so the cost is never earned back.";
   var NO_REVENUE = "Revenue per account is zero, so the cost is never earned back.";
@@ -200,6 +244,11 @@
   //   margin                     gross margin, in percent
   //   churn, growth, discount    monthly rates as fractions (discount may be null)
   //   cap                        whole months, or null for no cap
+  //   early, earlyMonths         the monthly churn of the first months as a
+  //                              fraction and how many months it holds for.
+  //                              Both null or left out for one churn rate.
+  //   billing                    months one payment covers: 1, 3 or 12.
+  //                              Left out means 1.
   //   blocked                    "" or the reason lifetime value and the curve
   //                              are not worked out at all
   // A figure that cannot be worked out is null and comes with a reason, which
@@ -234,8 +283,18 @@
       horizon: p.cap === null ? MAX_MONTHS : p.cap,
       curve: null,
       blocked: false,
+      // Cash payback: the first month where the cash collected from one
+      // customer reaches CAC, and the same with each payment x gross margin.
+      cashRevenue: null,
+      cashRevenueReason: "",
+      cashMargin: null,
+      cashMarginReason: "",
     };
     var growth = p.growth === null ? 0 : p.growth;
+    var billing = p.billing === 3 || p.billing === 12 ? p.billing : 1;
+    // Two churn rates only when both the early rate and its months are given.
+    var early = isNumber(p.early) && isNumber(p.earlyMonths) && p.earlyMonths >= 1 ? p.early : null;
+    var earlyMonths = early === null ? 0 : p.earlyMonths;
 
     if (p.spend !== null && p.customers !== null) {
       if (p.customers === 0) out.cacReason = NO_CUSTOMERS;
@@ -256,7 +315,12 @@
       out.paybackRevenuePastCap = out.paybackRevenue !== null && p.cap !== null && out.paybackRevenue > p.cap;
     }
 
-    if (p.churn !== null) {
+    if (p.churn !== null && early !== null) {
+      out.lifetimeUncapped = twoPhase(1 - early, earlyMonths, 1 - p.churn, null);
+      if (p.cap !== null) out.lifetimeCapped = twoPhase(1 - early, earlyMonths, 1 - p.churn, p.cap);
+      out.lifetime = p.cap !== null ? out.lifetimeCapped : out.lifetimeUncapped;
+      if (out.lifetime === null) out.lifetimeReason = UNBOUNDED_CHURN;
+    } else if (p.churn !== null) {
       if (p.churn > 0) out.lifetimeUncapped = 1 / p.churn;
       if (p.cap !== null) out.lifetimeCapped = geometric(1 - p.churn, p.cap);
       out.lifetime = p.cap !== null ? out.lifetimeCapped : out.lifetimeUncapped;
@@ -270,22 +334,39 @@
       out.ltvReason = p.blocked;
       out.ltvUncappedReason = p.blocked;
       if (p.discount !== null) out.ltvDiscountedReason = p.blocked;
-      if (out.cac !== null) out.breakEvenReason = p.blocked;
+      if (out.cac !== null) {
+        out.breakEvenReason = p.blocked;
+        out.cashRevenueReason = p.blocked;
+        out.cashMarginReason = p.blocked;
+      }
     } else if (out.marginMonthly !== null && p.churn !== null) {
       // What one month's expected margin is, as a share of the month before.
       var keep = (1 - p.churn) * (1 + growth);
-      var bounded = keep < 1;
+      // The same for the first months, when they have a churn of their own.
+      var keepEarly = early === null ? keep : (1 - early) * (1 + growth);
       var unboundedReason = p.churn === 0 && growth === 0 ? UNBOUNDED_CHURN : UNBOUNDED_GROWTH;
-      if (bounded) out.ltvUncapped = out.marginMonthly / (1 - keep);
-      else out.ltvUncappedReason = unboundedReason;
-      if (p.cap !== null) out.ltvCapped = out.marginMonthly * geometric(keep, p.cap);
-      if (p.discount !== null) {
-        var kept = keep / (1 + p.discount);
-        if (p.cap !== null) out.ltvDiscounted = out.marginMonthly * geometric(kept, p.cap);
-        // With no cap the discounted sum has an end whenever each discounted
-        // month is worth less than the one before, even if the plain sum has none.
-        else if (kept < 1) out.ltvDiscounted = out.marginMonthly / (1 - kept);
-        else out.ltvDiscountedReason = p.discount > 0 ? UNBOUNDED_DISCOUNT : unboundedReason;
+      if (early !== null) {
+        var plain = twoPhase(keepEarly, earlyMonths, keep, null);
+        if (plain !== null) out.ltvUncapped = out.marginMonthly * plain;
+        else out.ltvUncappedReason = unboundedReason;
+        if (p.cap !== null) out.ltvCapped = out.marginMonthly * twoPhase(keepEarly, earlyMonths, keep, p.cap);
+        if (p.discount !== null) {
+          var reduced = twoPhase(keepEarly / (1 + p.discount), earlyMonths, keep / (1 + p.discount), p.cap);
+          if (reduced !== null) out.ltvDiscounted = out.marginMonthly * reduced;
+          else out.ltvDiscountedReason = p.discount > 0 ? UNBOUNDED_DISCOUNT : unboundedReason;
+        }
+      } else {
+        if (keep < 1) out.ltvUncapped = out.marginMonthly / (1 - keep);
+        else out.ltvUncappedReason = unboundedReason;
+        if (p.cap !== null) out.ltvCapped = out.marginMonthly * geometric(keep, p.cap);
+        if (p.discount !== null) {
+          var kept = keep / (1 + p.discount);
+          if (p.cap !== null) out.ltvDiscounted = out.marginMonthly * geometric(kept, p.cap);
+          // With no cap the discounted sum has an end whenever each discounted
+          // month is worth less than the one before, even if the plain sum has none.
+          else if (kept < 1) out.ltvDiscounted = out.marginMonthly / (1 - kept);
+          else out.ltvDiscountedReason = p.discount > 0 ? UNBOUNDED_DISCOUNT : unboundedReason;
+        }
       }
       // The headline uses every input that was given.
       if (p.discount !== null) {
@@ -302,14 +383,21 @@
       }
 
       // The curve: what one customer has brought in, in margin, by the end
-      // of each month. Not discounted.
+      // of each month. Not discounted. `revenue` is the same before margin.
       var curve = [0];
+      var revenue = [0];
       var total = 0;
+      var totalRevenue = 0;
       var month = out.marginMonthly;
+      var monthRevenue = p.arpa;
       for (var t = 1; t <= out.horizon; t++) {
         total += month;
+        totalRevenue += monthRevenue;
         curve.push(total);
-        month *= keep;
+        revenue.push(totalRevenue);
+        var step = t <= earlyMonths ? keepEarly : keep;
+        month *= step;
+        monthRevenue *= step;
       }
       out.curve = curve;
       if (out.cac !== null) {
@@ -327,6 +415,27 @@
               p.cap !== null
                 ? "Not reached within the cap of " + p.cap + " months."
                 : "Not reached within " + MAX_MONTHS + " months, the most this tool counts.";
+        }
+        // Cash payback. With monthly billing the margin figure is the
+        // break-even month, because each payment is one month's margin.
+        var notReached =
+          p.cap !== null
+            ? "Not reached within the cap of " + p.cap + " months."
+            : "Not reached within " + MAX_MONTHS + " months, the most this tool counts.";
+        if (out.cac === 0) {
+          out.cashRevenue = 0;
+          out.cashMargin = 0;
+        } else {
+          if (p.arpa === 0) out.cashRevenueReason = NO_REVENUE;
+          else {
+            out.cashRevenue = cashMonth(revenue, out.cac, billing, out.horizon);
+            if (out.cashRevenue === null) out.cashRevenueReason = notReached;
+          }
+          if (out.marginMonthly <= 0) out.cashMarginReason = NO_MARGIN;
+          else {
+            out.cashMargin = cashMonth(curve, out.cac, billing, out.horizon);
+            if (out.cashMargin === null) out.cashMarginReason = notReached;
+          }
         }
       }
     }
@@ -410,12 +519,86 @@
     return (low + high) / 2;
   }
 
+  // The figure the page types into a churn field when asked: percent a month.
+  function percentText(rate) {
+    return String(Math.round(rate * 1e6) / 1e4);
+  }
+
+  // An early and a later monthly rate from cohorts of different ages.
+  // `months` is how long the early rate holds for, and it is the user's.
+  // The early rate is the one rate that fits the cohorts no older than that.
+  // The later rate is then the one that, after `months` at the early rate,
+  // leaves the older cohorts with the total they still have. Returns
+  // { split: the two rates or null, reason: "" or why there are not two }.
+  function splitChurn(rows, months) {
+    if (months === null || months === undefined)
+      return { split: null, reason: "Type how many months the early churn applies for, and the page will look for an early and a later rate in this table." };
+    var words = months === 1 ? "1 month" : months + " months";
+    var young = rows.filter(function (row) {
+      return row.months <= months;
+    });
+    var old = rows.filter(function (row) {
+      return row.months > months;
+    });
+    if (young.length === 0)
+      return { split: null, reason: "Every cohort is older than " + words + ", so the table cannot tell the early rate from the later one. It needs a cohort that is " + words + " old or younger." };
+    if (old.length === 0)
+      return { split: null, reason: "No cohort is older than " + words + ", so the table cannot show a later rate. It needs a cohort that is older than that." };
+    var early = pooledChurn(young);
+    var kept = Math.pow(1 - early, months);
+    var active = 0;
+    var most = 0;
+    old.forEach(function (row) {
+      active += row.active;
+      most += row.atStart * kept;
+    });
+    if (most === 0)
+      return { split: null, reason: "Nobody is left in the cohorts that are " + words + " old or younger, so the table cannot show a later rate." };
+    if (active > most * (1 + 1e-9))
+      return {
+        split: null,
+        reason: "The older cohorts kept more customers than the early rate of the younger ones allows, so two steady rates do not fit this table. The single rate above still stands.",
+      };
+    var later;
+    if (active === 0) later = 1;
+    // The early rate is found by halving, so it is a hair off. Within that hair, nobody else left.
+    else if (active >= most * (1 - 1e-9)) later = 0;
+    else {
+      var low = 0;
+      var high = 1;
+      for (var i = 0; i < 200; i++) {
+        var middle = (low + high) / 2;
+        var left = 0;
+        for (var r = 0; r < old.length; r++) left += old[r].atStart * kept * Math.pow(1 - middle, old[r].months - months);
+        if (left > active) low = middle;
+        else high = middle;
+      }
+      later = (low + high) / 2;
+    }
+    return {
+      split: {
+        months: months,
+        early: early,
+        later: later,
+        earlyAnnual: annualChurn(early),
+        laterAnnual: annualChurn(later),
+        young: young.length,
+        old: old.length,
+        percentEarly: percentText(early),
+        percentLater: percentText(later),
+      },
+      reason: "",
+    };
+  }
+
   // The cohort table. Each line is: start month, customers at start,
   // customers still active. `asOfText` is the month the counts are as of.
   // The text is only ever read here, cell by cell, against fixed patterns.
-  // No part of it is put into a message.
-  function readCohorts(text, asOfText) {
-    var out = { typed: false, rows: [], problems: [], extra: 0, asOf: null, asOfError: "", overall: null };
+  // No part of it is put into a message. `earlyMonths` is the whole number of
+  // months the early churn holds for, or null. With it the table is also
+  // asked for an early and a later rate.
+  function readCohorts(text, asOfText, earlyMonths) {
+    var out = { typed: false, rows: [], problems: [], extra: 0, asOf: null, asOfError: "", overall: null, split: null, splitReason: "" };
     var asOfTyped = asOfText.trim();
     var asOf = asOfTyped === "" ? null : monthIndex(asOfTyped);
     if (asOfTyped !== "" && asOf === null) out.asOfError = "Use a month written as YYYY-MM, such as 2026-06.";
@@ -495,8 +678,11 @@
         churn: pooled,
         annual: annualChurn(pooled),
         // The figure the page puts in the churn field when asked: percent a month.
-        percent: String(Math.round(pooled * 1e6) / 1e4),
+        percent: percentText(pooled),
       };
+      var two = splitChurn(out.rows, earlyMonths);
+      out.split = two.split;
+      out.splitReason = two.reason;
     }
     return out;
   }
@@ -524,6 +710,16 @@
       cap = null;
       errors.cap = "Use a whole number of months from 1 to " + MAX_MONTHS + ".";
     }
+    var earlyTyped = field("earlyChurn", 0, 100, PERCENT_ERROR);
+    var earlyMonths = field("earlyMonths", 1, MAX_MONTHS, "Use a whole number of months from 1 to " + MAX_MONTHS + ".");
+    if (earlyMonths !== null && Math.floor(earlyMonths) !== earlyMonths) {
+      earlyMonths = null;
+      errors.earlyMonths = "Use a whole number of months from 1 to " + MAX_MONTHS + ".";
+    }
+    // An early rate with no months to hold for is not used, and the page says so.
+    if (earlyTyped !== null && earlyMonths === null && errors.earlyMonths === "")
+      errors.earlyMonths = "Type how many months the early churn applies for. Until then the page uses the one churn rate.";
+    var contractionTyped = field("contraction", 0, 100, PERCENT_ERROR);
     var churnStep = field("churnStep", 0, 100, "Use a step above 0, up to 100.");
     var marginStep = field("marginStep", 0, 100, "Use a step above 0, up to 100.");
     if (churnStep === 0) {
@@ -547,10 +743,23 @@
     var churn = toMonthlyChurn(churnTyped);
     // Churn for a year: as typed, or the monthly figure compounded.
     var churnAnnual = churn === null ? null : yearlyChurn ? churnTyped / 100 : annualChurn(churn);
+    // The early churn is typed in the same unit as the churn. It is used
+    // only when its months are typed too.
+    var earlyUsed = earlyTyped !== null && earlyMonths !== null;
+    var early = earlyUsed ? toMonthlyChurn(earlyTyped) : null;
+    var earlyAnnual = early === null ? null : yearlyChurn ? earlyTyped / 100 : annualChurn(early);
+    // Contraction is typed per month. For a year it compounds.
+    var contraction = contractionTyped === null ? null : contractionTyped / 100;
+    var contractionAnnual = contraction === null ? null : 1 - Math.pow(1 - contraction, 12);
+    // What is left of each unit of revenue after a year of contraction.
+    var shrink = contractionAnnual === null ? 1 : 1 - contractionAnnual;
 
     // Expansion can be typed, or worked out from a typed net revenue
     // retention: NRR = (1 - yearly churn) x (1 + yearly expansion). It is one
     // or the other. `expansionUsed` is percent a year and may be below zero.
+    // With contraction typed, NRR = (1 - yearly churn) x (1 + yearly
+    // expansion) x (1 - yearly contraction), and a typed NRR is turned back
+    // the same way. The churn here is the later one when there are two.
     var expansionUsed = expansion;
     var expansionFrom = expansion === null ? "none" : "typed";
     var blocked = "";
@@ -566,24 +775,43 @@
         if (churnAnnual >= 1) {
           expansionFrom = "unusable";
           errors.nrr = "At 100% churn nobody stays, so this says nothing about expansion. It is not used.";
+        } else if (shrink <= 0) {
+          expansionFrom = "unusable";
+          errors.nrr = "At 100% contraction nothing is left to grow, so this says nothing about expansion. It is not used.";
         } else {
-          var implied = (nrrTyped / 100 / (1 - churnAnnual) - 1) * 100;
+          var implied = contraction === null ? (nrrTyped / 100 / (1 - churnAnnual) - 1) * 100 : (nrrTyped / 100 / (1 - churnAnnual) / shrink - 1) * 100;
           // Keeps a figure such as 110 / 0.8 from leaving a long tail of digits.
           implied = Math.max(-100, Math.round(implied * 1e9) / 1e9);
           if (implied > MAX_RATE) {
             expansionFrom = "unusable";
-            errors.nrr = "With this churn, that means expansion above 1,000% a year, which is more than this tool takes. It is not used.";
+            errors.nrr =
+              contraction === null
+                ? "With this churn, that means expansion above 1,000% a year, which is more than this tool takes. It is not used."
+                : "With this churn and contraction, that means expansion above 1,000% a year, which is more than this tool takes. It is not used.";
           } else expansionUsed = implied;
         }
       }
     }
     var growth = expansionUsed === null ? null : monthlyGrowth(expansionUsed / 100);
+    // What the revenue of a customer who stays does each month, with
+    // contraction netted against expansion: (1 + g) x (1 - k) - 1.
+    var growthNet = contraction === null ? growth : (1 + (growth === null ? 0 : growth)) * (1 - contraction) - 1;
+    // The same for a year, in percent: (1 + expansion) x (1 - contraction) - 1.
+    var expansionNet = null;
+    if (contraction !== null && expansionFrom !== "both" && expansionFrom !== "unusable" && !(expansionFrom === "nrr" && expansionUsed === null))
+      expansionNet = ((1 + (expansionUsed === null ? 0 : expansionUsed) / 100) * shrink - 1) * 100;
     // Net revenue retention for a year, as a fraction.
     var nrr = null;
-    if (churnAnnual !== null && expansionFrom !== "both" && expansionFrom !== "unusable")
-      nrr = expansionFrom === "nrr" ? nrrTyped / 100 : (1 - churnAnnual) * (1 + (expansionUsed === null ? 0 : expansionUsed) / 100);
+    if (churnAnnual !== null && expansionFrom !== "both" && expansionFrom !== "unusable") {
+      if (expansionFrom === "nrr") nrr = nrrTyped / 100;
+      else {
+        nrr = (1 - churnAnnual) * (1 + (expansionUsed === null ? 0 : expansionUsed) / 100);
+        if (contraction !== null) nrr *= shrink;
+      }
+    }
 
-    var cohorts = readCohorts(state.cohorts, state.asOf);
+    var billing = BILLING[state.billing];
+    var cohorts = readCohorts(state.cohorts, state.asOf, earlyMonths);
     errors.asOf = cohorts.asOfError;
     errors.cohorts = cohorts.problems.slice(0, 4).join(" ");
     if (cohorts.problems.length > 4) errors.cohorts += " And " + (cohorts.problems.length - 4) + " more.";
@@ -595,9 +823,12 @@
       arpa: arpa,
       margin: margin,
       churn: churn,
-      growth: growth,
+      growth: growthNet,
       discount: discount,
       cap: cap,
+      early: early,
+      earlyMonths: earlyUsed ? earlyMonths : null,
+      billing: billing,
       blocked: blocked,
     });
     if (main.cacReason === "" && spend.reason !== "") main.cacReason = spend.reason;
@@ -639,9 +870,12 @@
               arpa: arpa,
               margin: marginPercent,
               churn: toMonthlyChurn(churnPercent),
-              growth: growth,
+              growth: growthNet,
               discount: discount,
               cap: cap,
+              early: early,
+              earlyMonths: earlyUsed ? earlyMonths : null,
+              billing: billing,
               blocked: blocked,
             }),
           });
@@ -688,9 +922,12 @@
           arpa: segmentArpa,
           margin: margin,
           churn: toMonthlyChurn(churnPercent),
-          growth: growth,
+          growth: growthNet,
           discount: discount,
           cap: cap,
+          early: early,
+          earlyMonths: earlyUsed ? earlyMonths : null,
+          billing: billing,
           blocked: blocked,
         }),
       });
@@ -732,6 +969,25 @@
       sensitivity: sensitivity,
       segments: segments,
       cohorts: cohorts,
+      // The early churn: as typed, as a monthly fraction, for a year, and the
+      // months it holds for. `earlyUsed` is false until both are typed, and
+      // then the page has one churn rate.
+      earlyTyped: earlyTyped,
+      early: early,
+      earlyAnnual: earlyAnnual,
+      earlyMonths: earlyMonths,
+      earlyUsed: earlyUsed,
+      // Contraction: percent a month as typed, the monthly fraction, the
+      // fraction for a year, the monthly growth with it netted off, and the
+      // net expansion for a year in percent.
+      contractionTyped: contractionTyped,
+      contraction: contraction,
+      contractionAnnual: contractionAnnual,
+      growthNet: growthNet,
+      expansionNet: expansionNet,
+      // How customers are billed, and the months one payment covers.
+      billing: state.billing,
+      billingMonths: billing,
     };
   }
 
@@ -764,6 +1020,10 @@
     observedChurn: observedChurn,
     pooledChurn: pooledChurn,
     readCohorts: readCohorts,
+    splitChurn: splitChurn,
+    twoPhase: twoPhase,
+    cashMonth: cashMonth,
+    BILLING: BILLING,
     metrics: metrics,
     compute: compute,
   };
