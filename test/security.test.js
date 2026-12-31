@@ -1413,7 +1413,7 @@ test("the README lists the other tools in the series and leaves this one out", (
   const start = readme.indexOf("## More free GTM tools");
   const table = readme.slice(start, readme.indexOf("## Contributing"));
   const rows = table.split("\n").filter((line) => /^\| \[/.test(line));
-  assert.equal(rows.length, 16);
+  assert.equal(rows.length, 17);
   rows.forEach((row) => {
     assert.match(row, /^\| \[[^\]]+\]\(https:\/\/seankhenry\.com\/tools\/[a-z-]+\) \| [^|]+ \| \[Source\]\(https:\/\/github\.com\/shenrydev\/[A-Za-z-]+\) \|$/);
   });
@@ -1426,6 +1426,7 @@ test("the README lists the other tools in the series and leaves this one out", (
     ["Sales Capacity Planner", "sales-capacity-planner", "sales-capacity-planner"],
     ["GTM Systems Scorecard", "gtm-systems-scorecard", "GTM-Systems-Scorecard"],
     ["ICP Account Scorer", "icp-account-scorer", "ICP-account-scorer"],
+    ["Sales Commission Calculator", "sales-commission-calculator", "sales-commission-calculator"],
   ]) {
     assert.ok(table.includes(`| [${name}](https://seankhenry.com/tools/${page}) |`), name);
     assert.ok(table.includes(`[Source](https://github.com/shenrydev/${repo})`), repo);
