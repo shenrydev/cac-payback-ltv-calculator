@@ -389,6 +389,18 @@ test("text that carries a typed name wraps, so one long word cannot push a narro
   assert.match(css, /th,\s*td \{[^}]*overflow-wrap: anywhere;/);
 });
 
+test("on paper the long tables may run on to the next page and a wide table keeps every column, as the README's page count needs", () => {
+  const css = read("style.css");
+  const print = css.slice(css.indexOf("@media print"));
+  assert.match(print, /body \{\s*font-size: 9pt;\s*line-height: 1\.25;\s*\}/);
+  assert.match(print, /#curve-table,\s*#sensitivity-table \{\s*break-inside: auto;\s*\}/);
+  assert.match(print, /\n  tr \{\s*break-inside: avoid;\s*\}/);
+  assert.match(print, /\.wide th,\s*\.wide td \{[^}]*white-space: normal;[^}]*overflow-wrap: normal;/);
+  // No text on paper is set smaller than the footer's 8pt.
+  for (const size of print.match(/font-size: [\d.]+pt/g)) assert.ok(parseFloat(size.slice(11)) >= 8, size);
+  assert.match(read("README.md"), /The example prints on four pages, on A4 and on US Letter paper\./);
+});
+
 test("every control on the page has a label, and every button has words on it", () => {
   const ids = [...html.matchAll(/<(?:input|select|textarea|progress)\b[^>]*\sid="([^"]+)"/g)].map((m) => m[1]);
   assert.deepEqual(ids, ["currency", "customers", "lag", "arpa", "arpaUnit", "margin", "churn", "churnUnit", "earlyChurn", "earlyMonths", "expansion", "nrr", "contraction", "discount", "cap", "billing", "churnStep", "marginStep", "cohorts", "asOf", "copy-text"]);

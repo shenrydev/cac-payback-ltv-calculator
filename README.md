@@ -38,7 +38,7 @@ The built-in example, with made-up numbers, at 1280 pixels wide.
 - **Segments side by side:** up to 6 segments, such as a channel or a plan, each with its own spend, customers, revenue per account and churn.
 - **The arithmetic, with your numbers:** every step written out, so anyone can check it.
 - **No benchmarks and no targets:** the page never says whether a figure is good. Every number is your own.
-- **Copy summary as Markdown, Download results as CSV, Print:** for a doc, a sheet or a meeting. The example prints on four pages.
+- **Copy summary as Markdown, Download results as CSV, Print:** for a doc, a sheet or a meeting. The example prints on four pages, on A4 and on US Letter paper.
 - **Copy link to these inputs:** a link that opens the page with the same inputs. It is only made when you press the button.
 - **Load an example and Clear:** try it with made-up numbers, then start again.
 - **Keyboard and screen reader friendly:** every field has a label, messages are announced, and wide tables scroll inside their own box. It works on a screen 360 pixels wide.

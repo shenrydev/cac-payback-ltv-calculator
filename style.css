@@ -633,7 +633,7 @@ main {
 
   body {
     font-size: 9pt;
-    line-height: 1.3;
+    line-height: 1.25;
   }
 
   @page {
@@ -731,6 +731,26 @@ main {
   table,
   .cards {
     break-inside: avoid;
+  }
+
+  /* The two long tables may run on to the next page between rows, so a
+     page is not left half empty above them. */
+  #curve-table,
+  #sensitivity-table {
+    break-inside: auto;
+  }
+
+  tr {
+    break-inside: avoid;
+  }
+
+  /* Paper cannot scroll sideways, so the cells of a table with many
+     columns wrap between words and every column stays on the page. */
+  .wide th,
+  .wide td {
+    padding-left: 0.3rem;
+    white-space: normal;
+    overflow-wrap: normal;
   }
 
   h2,
