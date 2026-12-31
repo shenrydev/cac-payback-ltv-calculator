@@ -123,7 +123,11 @@ test("the notes say a discount rate of zero changes nothing, and a margin below 
 
 test("the example's definitions name the lines left out and the other CAC", () => {
   const list = Report.definitions(example, F);
-  assert.equal(list.length, 6);
+  assert.equal(list.length, 7);
+  assert.equal(
+    list[6],
+    "Billing is annual upfront. Each payment is 12 months of revenue, paid at the start of those months. Cash payback counts cash in the month it arrives. Lifetime value is counted as revenue is earned, so billing timing does not change it."
+  );
   assert.equal(
     list[5],
     "Net revenue retention is (1 - yearly logo churn) x (1 + yearly expansion): 79.8% a year here. The only loss it counts is customers who leave. Definitions vary, so check which one a figure from elsewhere uses."
@@ -160,12 +164,14 @@ test("the definitions always say how payback is counted", () => {
 
 // Payback and lifetime value, each way.
 
-test("payback is shown three ways, with the simple one labelled as ignoring margin", () => {
+test("payback is shown each way, with the simple one labelled as ignoring margin", () => {
   const rows = Report.paybackRows(run(), F);
   assert.deepEqual(rows.map((row) => [row.label, row.text]), [
     ["Gross margin payback", "12 months"],
     ["Simple revenue payback", "6 months"],
     ["Break-even month on the curve", "Month 18"],
+    ["Cash payback, monthly billing", "Month 7"],
+    ["Cash payback on gross margin, monthly billing", "Month 18"],
   ]);
   assert.match(rows[1].formula, /Ignores margin/);
   assert.match(rows[2].formula, /churn and expansion counted/);
@@ -178,10 +184,10 @@ test("a lag adds a fourth payback row, from the spend", () => {
 });
 
 test("payback never prints a month it does not have", () => {
-  assert.deepEqual(Report.paybackRows(run({ cap: "5" }), F).map((row) => row.text), ["Not within 5 months", "Not within 5 months", "Not reached"]);
-  assert.deepEqual(Report.paybackRows(run({ margin: "0" }), F).map((row) => row.text), ["Never", "6 months", "Never"]);
-  assert.deepEqual(Report.paybackRows(run({ customers: "0" }), F).map((row) => row.text), ["Needs more numbers", "Needs more numbers", "Needs more numbers"]);
-  assert.deepEqual(Report.paybackRows(run({ lines: [{ amount: "0" }] }), F).map((row) => row.text), ["0 months", "0 months", "At once"]);
+  assert.deepEqual(Report.paybackRows(run({ cap: "5" }), F).map((row) => row.text), ["Not within 5 months", "Not within 5 months", "Not reached", "Not reached", "Not reached"]);
+  assert.deepEqual(Report.paybackRows(run({ margin: "0" }), F).map((row) => row.text), ["Never", "6 months", "Never", "Month 7", "Never"]);
+  assert.deepEqual(Report.paybackRows(run({ customers: "0" }), F).map((row) => row.text), ["Needs more numbers", "Needs more numbers", "Needs more numbers", "Needs more numbers", "Needs more numbers"]);
+  assert.deepEqual(Report.paybackRows(run({ lines: [{ amount: "0" }] }), F).map((row) => row.text), ["0 months", "0 months", "At once", "At once", "At once"]);
 });
 
 test("the lifetime value table lists each variant given and marks the headline", () => {
@@ -228,6 +234,8 @@ test("the worked arithmetic of the example, line by line", () => {
     "LTV, capped = the first 60 months of expected margin added up = $14,524",
     "LTV, discounted = the same months, each divided by its discount factor, added up = $12,111",
     "LTV to CAC = $12,111 / $4,500 = 2.7x",
+    "Cash payback, annual upfront billing = month 1, the first month where the cash collected from one customer reaches $4,500",
+    "Cash payback on gross margin, annual upfront billing = month 13, the first month where the cash collected x 80% reaches $4,500",
   ]);
 });
 
@@ -243,6 +251,8 @@ test("the worked arithmetic of the simple case", () => {
     "Net revenue retention for a year = 1 - 45.96% = 54.04%, with no expansion typed",
     "LTV, not capped = $50 / 5% = $1,000",
     "LTV to CAC = $1,000 / $600 = 1.7x",
+    "Cash payback, monthly billing = month 7, the first month where the cash collected from one customer reaches $600",
+    "Cash payback on gross margin, monthly billing = month 18, the first month where the cash collected x 50% reaches $600",
   ]);
 });
 
@@ -381,7 +391,7 @@ test("the summary of the example has every section, in order", () => {
     "## Results",
     "## The definitions in use",
     "## Inputs",
-    "## Payback, three ways",
+    "## Payback, each way",
     "## Lifetime value, each way",
     "## Logo churn and net revenue retention",
     "## Observed churn from the cohort table",
@@ -734,7 +744,8 @@ test("both typed: the short answer, the cards, the tables and the notes all say 
     ["Net revenue retention for a year", "(1 - yearly logo churn) x (1 + yearly expansion)", "No figure"],
   ]);
   assert.equal(Report.retentionNote(result, F), "Expansion and net revenue retention are both typed. The page takes one or the other, so neither is used until one is cleared.");
-  assert.equal(Report.definitions(result, F).length, 5, "no retention definition while it is refused");
+  assert.equal(Report.definitions(result, F).length, 6, "no retention definition while it is refused");
+  assert.deepEqual(Report.paybackRows(result, F).slice(-2).map((row) => row.text), ["No figure", "No figure"]);
   const summary = Report.buildSummary(result, F);
   assert.ok(summary.includes("| Lifetime value (LTV) | No figure |"));
   assert.doesNotMatch(summary, /No finite/);
@@ -838,4 +849,188 @@ test("hostile text pasted as a cohort table reaches no words the page builds", (
   // The first line has no digit in its first cell, so it is taken for a heading and skipped.
   assert.ok(Report.cohortNotes(result, F).includes("Left out. Line 2: cannot be read. Use a month as YYYY-MM, then two whole numbers with no commas inside them."));
   assert.equal(Report.cohortRows(result, F).length, 2);
+});
+
+// Early churn, contraction and billing in the words.
+
+const rowsOf = (list) => list.map((row) => [row.label, row.formula, row.text]);
+
+test("cash payback is shown beside the other paybacks, labelled with the billing choice", () => {
+  const rows = Report.paybackRows(example, F);
+  assert.deepEqual(rowsOf(rows.slice(-2)), [
+    [
+      "Cash payback, annual upfront billing",
+      "The first month where the cash collected from one customer reaches CAC, with churn and expansion counted. Each payment is 12 months of revenue, paid at the start of those months. Ignores margin",
+      "Month 1",
+    ],
+    ["Cash payback on gross margin, annual upfront billing", "The same, with each payment x gross margin", "Month 13"],
+  ]);
+  const quarterly = Report.paybackRows(run({ billing: "quarter" }), F).slice(-2);
+  assert.deepEqual(quarterly.map((row) => [row.label, row.text]), [
+    ["Cash payback, quarterly billing", "Month 7"],
+    ["Cash payback on gross margin, quarterly billing", "Month 16"],
+  ]);
+  assert.match(quarterly[0].formula, /Each payment is 3 months of revenue, paid at the start of those months\./);
+  const monthly = Report.paybackRows(run(), F).slice(-2);
+  assert.match(monthly[0].formula, /Each month is paid at its start\. Ignores margin$/);
+  assert.equal(monthly[1].formula, "The same, with each payment x gross margin. With monthly billing it is the break-even month on the curve");
+});
+
+test("the page says in plain words that billing timing does not change lifetime value", () => {
+  assert.equal(
+    Report.BILLING_NOTE,
+    "Billing timing moves when the cash arrives, not how much is earned. Lifetime value, the curve and the break-even month are counted month by month as revenue is earned, so they are the same for monthly, quarterly and annual upfront billing."
+  );
+  for (const billing of ["month", "quarter", "year"]) {
+    const result = run({ billing });
+    assert.ok(Report.buildSummary(result, F).includes("\n" + Report.BILLING_NOTE + "\n"));
+    const last = Report.definitions(result, F).slice(-1)[0];
+    assert.match(last, /^Billing is (monthly|quarterly|annual upfront)\. /);
+    assert.match(last, /Lifetime value is counted as revenue is earned, so billing timing does not change it\.$/);
+    assert.deepEqual(cardTexts(result), cardTexts(run()));
+    assert.equal(Report.verdict(result, F), Report.verdict(run(), F));
+    assert.deepEqual(Report.ltvRows(result, F), Report.ltvRows(run(), F));
+  }
+  assert.ok(Report.inputRows(run({ billing: "year" }), F).some((cells) => cells[0] === "Billing" && cells[1] === "Annual upfront"));
+  assert.ok(Report.inputRows(run(), F).some((cells) => cells[0] === "Billing" && cells[1] === "Monthly"));
+});
+
+test("early churn: the definition, the inputs, the arithmetic and the formula all name both rates", () => {
+  const result = run({ earlyChurn: "50", earlyMonths: "1" });
+  assert.ok(
+    Report.definitions(result, F).includes(
+      "Early churn: 50% a month for the first 1 month, then the churn above. That share of customers leaves after each of the first 1 month. Lifetime, lifetime value, the curve and the break-even month all use both rates."
+    )
+  );
+  assert.ok(Report.inputRows(result, F).some((cells) => cells[0] === "Early logo churn" && cells[1] === "50% a month for the first 1 month"));
+  const worked = Report.worked(result, F);
+  assert.ok(worked.includes("Still a customer after the first 1 month = (1 - 50%)^1 = 50%"));
+  assert.ok(worked.includes("Expected lifetime with no cap = the first 1 month at 50% churn, then the rest at 5% = 11 months"));
+  assert.ok(worked.includes("LTV, not capped = the expected margin of every month added up, the first 1 month at 50% churn and the rest at 5% = $550"));
+  assert.ok(!worked.some((line) => /^Expected lifetime with no cap = 1 \//.test(line)));
+  assert.equal(Report.ltvRows(result, F)[0].formula, "margin per month, added up over every month: the first 1 month at the early churn, the rest at the later churn");
+  assert.deepEqual(cardTexts(result), ["$600", "12 months", "11 months", "$550", "0.9x"]);
+  assert.match(Report.retentionNote(result, F), / With two churn rates, the logo churn here is the later one, so this describes customers past their first 1 month\.$/);
+  // Typed per year, the monthly figure is shown beside it.
+  const yearlyUnit = C.compute(simple({ churn: "24", churnUnit: "year", earlyChurn: "60", earlyMonths: "3", cap: "60" }));
+  assert.ok(Report.definitions(yearlyUnit, F).some((line) => line.startsWith("Early churn: 60% a year (7.35% a month) for the first 3 months, then the churn above.")));
+  assert.ok(Report.worked(yearlyUnit, F).includes("Early monthly churn = 1 - (1 - 60%)^(1/12) = 7.35%"));
+  assert.ok(Report.worked(yearlyUnit, F).some((line) => line.startsWith("Expected lifetime inside the cap = the same, counted to month 60 = ")));
+});
+
+test("an early churn that is not used says so in the inputs, and nothing else changes", () => {
+  const result = run({ earlyChurn: "50" });
+  assert.ok(Report.inputRows(result, F).some((cells) => cells[0] === "Early logo churn" && cells[1] === "50% a month, not used because its months are not typed"));
+  assert.deepEqual(Report.worked(result, F), Report.worked(run(), F));
+  assert.deepEqual(Report.definitions(result, F), Report.definitions(run(), F));
+  assert.deepEqual(cardTexts(result), cardTexts(run()));
+});
+
+test("the sensitivity note says the step moves the later churn", () => {
+  const note = Report.sensitivityNote(run({ earlyChurn: "50", earlyMonths: "1", churnStep: "1" }), F);
+  assert.match(note, / The step moves the later churn\. The early churn stays as typed in every row\.$/);
+  assert.doesNotMatch(Report.sensitivityNote(run({ churnStep: "1" }), F), /early/);
+  assert.doesNotMatch(Report.sensitivityNote(run({ earlyChurn: "50", earlyMonths: "1", marginStep: "5" }), F), /later churn/);
+});
+
+test("contraction is shown in the net revenue retention view, with the formula", () => {
+  const result = C.compute(simple({ churn: "20", churnUnit: "year", expansion: "10", contraction: "1" }));
+  assert.deepEqual(rowsOf(Report.retentionRows(result, F)), [
+    ["Logo churn for a year", "As typed", "20%"],
+    ["Logo retention for a year", "1 - yearly logo churn", "80%"],
+    ["Expansion for a year", "As typed", "10%"],
+    ["Contraction for a year", "1 - (1 - monthly contraction)^12", "11.36%"],
+    ["Expansion for a year, net of contraction", "(1 + yearly expansion) x (1 - yearly contraction) - 1", "-2.5%"],
+    ["Net revenue retention for a year", "(1 - yearly logo churn) x (1 + yearly expansion) x (1 - yearly contraction)", "78%"],
+  ]);
+  assert.equal(
+    Report.retentionNote(result, F),
+    "Expansion of 10% a year, contraction of 1% a month (11.36% a year) and logo churn of 20% a year is net revenue retention of 78%: (1 - 20%) x (1 + 10%) x (1 - 11.36%). Expansion net of contraction is -2.5% a year."
+  );
+  const defs = Report.definitions(result, F);
+  assert.ok(defs.includes("Contraction is revenue lost to downgrades by customers who stay: 1% a month, which compounds to 11.36% a year. It is counted apart from logo churn and netted against expansion."));
+  assert.ok(defs.some((line) => line.startsWith("Net revenue retention is (1 - yearly logo churn) x (1 + yearly expansion) x (1 - yearly contraction): 78% a year here. It counts customers who leave and downgrades by the ones who stay.")));
+  const worked = Report.worked(result, F);
+  assert.ok(worked.includes("Contraction for a year = 1 - (1 - 1%)^12 = 11.36%"));
+  assert.ok(worked.includes("Net revenue retention for a year = (1 - 20%) x (1 + 10%) x (1 - 11.36%) = 78%"));
+  assert.ok(worked.includes("Monthly change in what a customer who stays pays = (1 + 0.8%) x (1 - 1%) - 1 = -0.21%"));
+  assert.ok(worked.some((line) => /^LTV, not capped = \$50 \/ \(1 - \(1 - 1\.84%\) x \(1 \+ 0\.8%\) x \(1 - 1%\)\) = \$/.test(line)));
+  assert.equal(Report.ltvRows(result, F)[0].formula, "margin per month / (1 - (1 - monthly churn) x (1 + monthly expansion) x (1 - monthly contraction))");
+  assert.ok(Report.inputRows(result, F).some((cells) => cells[0] === "Contraction" && cells[1] === "1% a month"));
+});
+
+test("contraction with no expansion, and with a typed net revenue retention", () => {
+  const none = C.compute(simple({ churn: "20", churnUnit: "year", contraction: "1" }));
+  assert.equal(
+    Report.retentionNote(none, F),
+    "No expansion is typed, so net revenue retention is logo retention less contraction: (1 - 20%) x (1 - 11.36%) = 70.91% a year, with contraction of 1% a month (11.36% a year)."
+  );
+  assert.deepEqual(rowsOf(Report.retentionRows(none, F)).slice(2, 5), [
+    ["Expansion for a year", "None typed", "0%"],
+    ["Contraction for a year", "1 - (1 - monthly contraction)^12", "11.36%"],
+    ["Expansion for a year, net of contraction", "(1 + yearly expansion) x (1 - yearly contraction) - 1", "-11.36%"],
+  ]);
+  const typed = C.compute(simple({ churn: "20", churnUnit: "year", nrr: "70", contraction: "1" }));
+  assert.deepEqual(rowsOf(Report.retentionRows(typed, F)).slice(2), [
+    ["Expansion for a year", "net revenue retention / (1 - yearly logo churn) / (1 - yearly contraction) - 1", "-1.28%"],
+    ["Contraction for a year", "1 - (1 - monthly contraction)^12", "11.36%"],
+    ["Expansion for a year, net of contraction", "(1 + yearly expansion) x (1 - yearly contraction) - 1", "-12.5%"],
+    ["Net revenue retention for a year", "As typed", "70%"],
+  ]);
+  assert.equal(
+    Report.retentionNote(typed, F),
+    "Net revenue retention of 70% a year with logo churn of 20% a year and contraction of 1% a month (11.36% a year) is expansion of -1.28% a year before contraction: 70% / (1 - 20%) / (1 - 11.36%) - 1. A typed net revenue retention already counts downgrades, so the contraction changes the split shown here and leaves lifetime value as it was."
+  );
+  assert.ok(Report.worked(typed, F).includes("Expansion for a year = 70% / (1 - 20%) / (1 - 11.36%) - 1 = -1.28%"));
+  assert.deepEqual(cardTexts(typed), cardTexts(C.compute(simple({ churn: "20", churnUnit: "year", nrr: "70" }))));
+  // Refused or unusable: the contraction rows still show, with no figure made up.
+  const both = C.compute(simple({ churn: "20", churnUnit: "year", nrr: "70", expansion: "5", contraction: "1" }));
+  assert.deepEqual(Report.retentionRows(both, F).slice(3).map((row) => row.text), ["11.36%", "No figure", "No figure"]);
+  assert.match(Report.retentionNote(both, F), /^Expansion and net revenue retention are both typed\./);
+});
+
+test("the cohort notes give the two observed rates, or say why there are not two", () => {
+  const table = { cohorts: "2026-04, 100, 81\n2026-03, 1000, 405", asOf: "2026-06" };
+  const two = Report.cohortNotes(run(Object.assign({ earlyMonths: "2" }, table)), F);
+  assert.ok(
+    two.includes(
+      "Early and later: the 1 cohort that is 2 months old or younger gives an early rate of 10% a month. After 2 months at that rate, the 1 older cohort needs 50% a month to leave the customers still active. Nothing on this page uses the two rates until you press the button that types them in."
+    )
+  );
+  const example3 = Report.cohortNotes(C.compute(Object.assign({}, Sample.EXAMPLE, { earlyMonths: "3" })), F);
+  assert.ok(example3.some((line) => line.startsWith("Early and later: the 2 cohorts that are 3 months old or younger give an early rate of 2.17% a month. After 3 months at that rate, the 4 older cohorts need 2.39% a month")));
+  const not = Report.cohortNotes(run(Object.assign({ earlyMonths: "3" }, table)), F);
+  assert.ok(not.includes("Early and later: no two rates. No cohort is older than 3 months, so the table cannot show a later rate. It needs a cohort that is older than that."));
+  // With no months typed the notes are what they were.
+  assert.ok(!Report.cohortNotes(run(table), F).some((line) => /Early and later/.test(line)));
+  assert.ok(!Report.cohortNotes(example, F).some((line) => /Early and later/.test(line)));
+});
+
+test("the new words never grade a figure, and never print a broken number", () => {
+  const inputs = [
+    { earlyChurn: "50", earlyMonths: "1" },
+    { earlyChurn: "100", earlyMonths: "600", churn: "0" },
+    { earlyChurn: "0", earlyMonths: "3", churn: "0" },
+    { contraction: "100" },
+    { contraction: "100", nrr: "50" },
+    { contraction: "3", expansion: "1000", billing: "year" },
+    { billing: "quarter", margin: "-100" },
+    { billing: "year", arpa: "0" },
+    { billing: "year", lines: [{ amount: "1000000000000" }], arpa: "1000000000000", cap: "600" },
+    { earlyMonths: "2", cohorts: "2026-04, 100, 0\n2026-03, 1000, 0", asOf: "2026-06" },
+  ];
+  inputs.forEach((changes) => {
+    const text = Report.buildSummary(run(changes), F);
+    assert.doesNotMatch(text, /NaN|Infinity|undefined|null|e\+\d|\bgood\b|\bbad\b|healthy|poor|strong|weak|should be|benchmark[^s]/i, JSON.stringify(changes));
+  });
+});
+
+test("the summary carries the new inputs and rows for a set of inputs that uses all three", () => {
+  const text = Report.buildSummary(C.compute(Object.assign({}, Sample.EXAMPLE, { earlyChurn: "60", earlyMonths: "3", contraction: "0.5" })), F);
+  assert.ok(text.includes("| Early logo churn | 60% a year (7.35% a month) for the first 3 months |"));
+  assert.ok(text.includes("| Contraction | 0.5% a month |"));
+  assert.ok(text.includes("| Billing | Annual upfront |"));
+  assert.ok(text.includes("| Cash payback, annual upfront billing |"));
+  assert.ok(text.includes("| Contraction for a year | 1 - (1 - monthly contraction)^12 | 5.84% |"));
+  assert.ok(text.includes("## Payback, each way"));
 });

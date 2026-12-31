@@ -23,7 +23,10 @@ const OLD_LINK =
   "#v=1&sp=Paid%20media:180000:1,Sales%20team%20pay:240000:1,Marketing%20team%20pay:96000:1,Tools%20and%20software:24000:1,Brand%20and%20events:60000:0" +
   "&cur=USD&n=120&lag=2&ar=500&gm=80&ch=24&ex=5&dr=10&cap=60&cs=4&ms=5&au=m&cu=y" +
   "&sg=Self%20serve:90000:60:200:36,Sales%20led:330000:45:900:15,Partner:120000:15:700:20";
-const EXAMPLE_LINK = OLD_LINK + "&co=2025-07:40:30,2025-09:36:29,2025-11:44:38,2026-01:50:45,2026-03:15:14,2026-05:48:47&ao=2026-06";
+// The example as a link made before early churn, contraction and billing existed.
+const OLDER_LINK = OLD_LINK + "&co=2025-07:40:30,2025-09:36:29,2025-11:44:38,2026-01:50:45,2026-03:15:14,2026-05:48:47&ao=2026-06";
+// The example is billed once a year, and nothing else in it is new.
+const EXAMPLE_LINK = OLD_LINK + "&bi=y&co=2025-07:40:30,2025-09:36:29,2025-11:44:38,2026-01:50:45,2026-03:15:14,2026-05:48:47&ao=2026-06";
 
 // Every file in the project, apart from what git and the editor keep.
 function listFiles(dir, prefix) {
@@ -388,10 +391,10 @@ test("text that carries a typed name wraps, so one long word cannot push a narro
 
 test("every control on the page has a label, and every button has words on it", () => {
   const ids = [...html.matchAll(/<(?:input|select|textarea|progress)\b[^>]*\sid="([^"]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(ids, ["currency", "customers", "lag", "arpa", "arpaUnit", "margin", "churn", "churnUnit", "expansion", "nrr", "discount", "cap", "churnStep", "marginStep", "cohorts", "asOf", "copy-text"]);
+  assert.deepEqual(ids, ["currency", "customers", "lag", "arpa", "arpaUnit", "margin", "churn", "churnUnit", "earlyChurn", "earlyMonths", "expansion", "nrr", "contraction", "discount", "cap", "billing", "churnStep", "marginStep", "cohorts", "asOf", "copy-text"]);
   ids.forEach((id) => assert.match(html, new RegExp(`<label for="${id}"`), `${id} has no label`));
   const buttons = [...html.matchAll(/<button\b[^>]*>([^<]*)<\/button>/g)];
-  assert.equal(buttons.length, 9);
+  assert.equal(buttons.length, 10);
   buttons.forEach((m) => {
     assert.ok(m[1].trim().length > 3, m[0]);
     assert.match(m[0], /type="button"/);
@@ -648,14 +651,18 @@ test("the example fills the page with the figures the math tests expect", () => 
   assert.equal(page.text("spend-total"), "Counted in CAC: $540,000. Left out: $60,000.");
   assert.equal(page.text("churn-help"), "24% a year is 2.26% a month, by compounding. It is not the yearly figure / 12.");
   assert.equal(page.text("arpa-help"), "That is $6,000 a year.");
-  assert.equal(page.list("definitions").length, 6);
+  assert.equal(page.list("definitions").length, 7);
   assert.equal(page.list("definitions")[0], "CAC counts 4 of 5 spend lines: $540,000 of $600,000. Left out: Brand and events ($60,000). With every line counted, CAC would be $5,000.");
   assert.deepEqual(page.rows("payback-rows").map((row) => [row[0], row[2]]), [
     ["Gross margin payback", "11.3 months"],
     ["Simple revenue payback", "9 months"],
     ["Break-even month on the curve", "Month 13"],
     ["From the spend to payback", "13.3 months"],
+    ["Cash payback, annual upfront billing", "Month 1"],
+    ["Cash payback on gross margin, annual upfront billing", "Month 13"],
   ]);
+  assert.equal(page.get("billing").value, "year");
+  assert.equal(page.text("payback-note"), Report.BILLING_NOTE);
   assert.deepEqual(page.rows("ltv-rows").map((row) => [row[0], row[2], row[3], row[4]]), [
     ["Not capped, not discounted", "$21,473", "4.8x", ""],
     ["Capped at 60 months", "$14,524", "3.2x", ""],
@@ -663,7 +670,7 @@ test("the example fills the page with the figures the math tests expect", () => 
   ]);
   assert.equal(page.rows("curve-rows").length, 12);
   assert.deepEqual(page.rows("curve-rows")[6], ["13", "$4,657", "$156.71 ahead, break-even"]);
-  assert.equal(page.list("worked").length, 15);
+  assert.equal(page.list("worked").length, 17);
   assert.equal(page.list("worked")[0], "CAC = $540,000 / 120 customers = $4,500");
   assert.equal(page.get("sensitivity-results").hidden, false);
   assert.equal(page.rows("sensitivity-rows").length, 9);
@@ -746,7 +753,7 @@ test("payback that is not reached inside the cap shows no month anywhere on the 
   page.type("cap", "6");
   assert.equal(page.cards()[1], "Not within 6 months");
   // Revenue payback is 600 / 100 = 6 months, which is inside the cap. The other two are not.
-  assert.deepEqual(page.rows("payback-rows").map((row) => row[2]), ["Not within 6 months", "6 months", "Not reached"]);
+  assert.deepEqual(page.rows("payback-rows").map((row) => row[2]), ["Not within 6 months", "6 months", "Not reached", "Not reached", "Not reached"]);
   assert.ok(page.rows("curve-rows").every((row) => !/break-even/.test(row[2])));
   assert.match(page.get("chart").attributes["aria-label"], /Break-even: not reached by month 6\./);
   assert.ok(page.get("chart").children[1].children.every((node) => node.attributes.class !== "chart-even"));
@@ -1106,7 +1113,10 @@ test("a link made before the new inputs existed opens with the same figures as i
     ["Capped at 60 months", "$14,524", "3.2x", ""],
     ["Capped at 60 months and discounted at 10% a year", "$12,111", "2.7x", "Headline"],
   ]);
-  assert.deepEqual(page.rows("payback-rows").map((row) => row[2]), ["11.3 months", "9 months", "Month 13", "13.3 months"]);
+  // The link has no billing in it, so it is monthly: cash payback on margin is the break-even month.
+  assert.deepEqual(page.rows("payback-rows").map((row) => row[2]), ["11.3 months", "9 months", "Month 13", "13.3 months", "Month 10", "Month 13"]);
+  assert.equal(page.get("billing").value, "month");
+  ["earlyChurn", "earlyMonths", "contraction"].forEach((id) => assert.equal(page.get(id).value, "", id));
   assert.deepEqual(page.rows("sensitivity-rows")[4], ["24% a year (as typed)", "80%", "11.3 months", "Month 13", "$12,111", "2.7x"]);
   assert.deepEqual(page.rows("segment-rows")[1], ["Sales led", "$330,000", "45", "$7,333", "$900", "15% a year", "10.2 months", "Month 11", "41.4 months", "$27,033", "3.7x"]);
   assert.deepEqual(page.rows("curve-rows")[6], ["13", "$4,657", "$156.71 ahead, break-even"]);
@@ -1298,7 +1308,8 @@ test("the pasted table is read and written in one place each, and the churn the 
   const press = app.slice(app.indexOf('byId("use-observed").addEventListener("click"'), app.indexOf('byId("save-csv").addEventListener("click"'));
   assert.match(press, /var observed = lastResult\.cohorts\.overall;\s*if \(observed === null\) return;/);
   assert.match(press, /state\.churn = observed\.percent;\s*state\.churnUnit = "month";\s*applyState\(state\);/);
-  assert.match(read("ltv.js"), /percent: String\(Math\.round\(pooled \* 1e6\) \/ 1e4\),/);
+  assert.match(read("ltv.js"), /percent: percentText\(pooled\),/);
+  assert.match(read("ltv.js"), /function percentText\(rate\) \{\s*return String\(Math\.round\(rate \* 1e6\) \/ 1e4\);/);
   // The reader never puts a piece of the pasted text into a message.
   const ltv = read("ltv.js");
   const reader = ltv.slice(ltv.indexOf("function readCohorts("), ltv.indexOf("function compute("));
@@ -1527,9 +1538,305 @@ test("SECURITY.md describes the link as it is: fixed keys, length limit and what
   const security = read("SECURITY.md");
   const Share = require("../share.js");
   assert.ok(security.includes(`no longer than ${F.count(Share.MAX_LENGTH)} characters`));
-  assert.ok(security.includes("a fixed list of eighteen keys"));
-  // Spend lines, currency, segments, cohort rows and their month, and then the numbers and units listed in share.js.
-  assert.equal(5 + read("share.js").match(/^    \["[a-z]+", "[a-zA-Z]+"/gm).length, 18);
+  assert.ok(security.includes("a fixed list of twenty-two keys"));
+  // Spend lines, currency, segments, cohort rows and their month, billing, and then the numbers and units listed in share.js.
+  assert.equal(6 + read("share.js").match(/^    \["[a-z]+", "[a-zA-Z]+"/gm).length, 22);
+  assert.ok(security.includes("billing must be `q` or `y`"));
   assert.ok(security.includes(`at most ${Share.MAX_COHORTS} cohort rows`));
   assert.ok(security.includes("the names of your spend lines and segments"));
+});
+
+// Early churn, contraction and billing on the page.
+
+test("the example's own link from before billing existed opens with every figure it always had", () => {
+  const page = openPage(OLDER_LINK);
+  const now = openPage();
+  now.click("load-example");
+  assert.equal(page.text("verdict"), "CAC $4,500. Paid back in 11.3 months on gross margin. Lifetime value $12,111, 2.7x CAC.");
+  assert.deepEqual(page.cards(), ["$4,500", "11.3 months", "33 months", "$12,111", "2.7x"]);
+  ["ltv-rows", "retention-rows", "cohort-rows", "curve-rows", "sensitivity-rows", "segment-rows"].forEach((id) => assert.deepEqual(page.rows(id), now.rows(id), id));
+  assert.deepEqual(page.rows("payback-rows").slice(0, 4), now.rows("payback-rows").slice(0, 4));
+  assert.deepEqual(page.list("cohort-notes"), now.list("cohort-notes"));
+  assert.equal(page.get("chart").attributes["aria-label"], now.get("chart").attributes["aria-label"]);
+  assert.equal(page.get("billing").value, "month");
+  ["earlyChurn-error", "earlyMonths-error", "contraction-error"].forEach((id) => assert.equal(page.get(id).hidden, true, id));
+  // Copied again, it is the link it came from.
+  page.click("copy-link");
+  assert.deepEqual(page.copied, [PAGE + OLDER_LINK]);
+});
+
+test("picking a billing choice moves cash payback and leaves every other figure alone", () => {
+  const page = openPage();
+  typeSimple(page);
+  const cards = page.cards();
+  const ltv = page.rows("ltv-rows");
+  const curve = page.rows("curve-rows");
+  const seen = {};
+  for (const billing of ["month", "quarter", "year"]) {
+    page.pick("billing", billing);
+    seen[billing] = page.rows("payback-rows").map((row) => [row[0], row[2]]);
+    assert.deepEqual(page.cards(), cards, billing);
+    assert.deepEqual(page.rows("ltv-rows"), ltv, billing);
+    assert.deepEqual(page.rows("curve-rows"), curve, billing);
+    assert.deepEqual(seen[billing].slice(0, 3), [["Gross margin payback", "12 months"], ["Simple revenue payback", "6 months"], ["Break-even month on the curve", "Month 18"]]);
+    assert.equal(page.text("payback-note"), Report.BILLING_NOTE);
+  }
+  assert.deepEqual(seen.month.slice(3), [["Cash payback, monthly billing", "Month 7"], ["Cash payback on gross margin, monthly billing", "Month 18"]]);
+  assert.deepEqual(seen.quarter.slice(3), [["Cash payback, quarterly billing", "Month 7"], ["Cash payback on gross margin, quarterly billing", "Month 16"]]);
+  assert.deepEqual(seen.year.slice(3), [["Cash payback, annual upfront billing", "Month 1"], ["Cash payback on gross margin, annual upfront billing", "Month 13"]]);
+  assert.deepEqual(page.replaced, []);
+});
+
+test("the billing choices on the page are the three the math knows", () => {
+  const select = html.slice(html.indexOf('<select id="billing"'), html.indexOf("</select>", html.indexOf('<select id="billing"')));
+  assert.deepEqual([...select.matchAll(/<option value="([^"]+)">([^<]+)</g)].map((m) => m[1]), Object.keys(C.BILLING));
+  assert.deepEqual(Object.keys(Report.BILLING_WORDS), Object.keys(C.BILLING));
+  assert.deepEqual(C.BILLING, { month: 1, quarter: 3, year: 12 });
+});
+
+test("typing an early churn and its months changes lifetime and lifetime value, and clearing either brings them back", () => {
+  const page = openPage();
+  typeSimple(page);
+  const before = page.cards();
+  page.type("earlyChurn", "50");
+  assert.deepEqual(page.cards(), before, "an early churn alone is not used");
+  assert.equal(page.get("earlyMonths-error").hidden, false);
+  assert.equal(page.text("earlyMonths-error"), "Type how many months the early churn applies for. Until then the page uses the one churn rate.");
+  page.type("earlyMonths", "1");
+  assert.equal(page.get("earlyMonths-error").hidden, true);
+  assert.deepEqual(page.cards(), ["$600", "12 months", "11 months", "$550", "0.9x"]);
+  assert.equal(page.rows("payback-rows")[2][2], "Not reached");
+  assert.ok(page.list("definitions").some((line) => line.startsWith("Early churn: 50% a month for the first 1 month, then the churn above.")));
+  page.type("earlyMonths", "2.5");
+  assert.equal(page.text("earlyMonths-error"), "Use a whole number of months from 1 to 600.");
+  assert.deepEqual(page.cards(), before);
+  page.type("earlyMonths", "1");
+  page.type("earlyChurn", "");
+  assert.deepEqual(page.cards(), before);
+  assert.equal(page.get("earlyMonths-error").hidden, true, "months alone are no mistake");
+});
+
+test("typing a contraction rate adds it to the net revenue retention view, and clearing it takes it out", () => {
+  const page = openPage();
+  typeSimple(page);
+  const before = page.rows("retention-rows");
+  assert.equal(before.length, 4);
+  page.type("contraction", "10");
+  // 50 / (1 - 0.95 x 0.9) = 344.83.
+  assert.equal(page.cards()[3], "$344.83");
+  assert.equal(page.cards()[2], "20 months", "logo churn is not touched");
+  assert.deepEqual(page.rows("retention-rows").map((row) => row[0]), [
+    "Logo churn for a year",
+    "Logo retention for a year",
+    "Expansion for a year",
+    "Contraction for a year",
+    "Expansion for a year, net of contraction",
+    "Net revenue retention for a year",
+  ]);
+  assert.equal(page.rows("retention-rows")[5][1], "(1 - yearly logo churn) x (1 + yearly expansion) x (1 - yearly contraction)");
+  assert.match(page.text("retention-note"), /^No expansion is typed, so net revenue retention is logo retention less contraction: /);
+  page.type("contraction", "101");
+  assert.equal(page.get("contraction-error").hidden, false);
+  assert.equal(page.text("contraction-error"), "Use a percent from 0 to 100.");
+  page.type("contraction", "");
+  assert.deepEqual(page.rows("retention-rows"), before);
+  assert.equal(page.get("contraction-error").hidden, true);
+});
+
+test("the cohort table gives two rates when cohorts sit on both sides of the early months, and says why when they do not", () => {
+  const page = openPage();
+  page.click("load-example");
+  const before = page.cards();
+  assert.equal(page.get("use-observed-split").disabled, true);
+  assert.equal(page.text("split-status"), "Type how many months the early churn applies for, and the page will look for an early and a later rate in this table.");
+  page.type("earlyMonths", "3");
+  assert.equal(page.get("use-observed-split").disabled, false);
+  assert.equal(page.text("split-status"), "Observed: 2.17% a month for the first 3 months, then 2.39% a month.");
+  assert.deepEqual(page.cards(), before, "nothing moves until the button is pressed");
+  page.type("earlyMonths", "12");
+  assert.equal(page.get("use-observed-split").disabled, true);
+  assert.equal(page.text("split-status"), "No cohort is older than 12 months, so the table cannot show a later rate. It needs a cohort that is older than that.");
+  page.click("use-observed-split");
+  assert.equal(page.get("earlyChurn").value, "", "a disabled button types nothing");
+  assert.equal(page.get("churn").value, "24");
+  page.type("earlyMonths", "3");
+  page.click("use-observed-split");
+  assert.equal(page.get("earlyChurn").value, "2.1732");
+  assert.equal(page.get("churn").value, "2.3905");
+  assert.equal(page.get("churnUnit").value, "month");
+  assert.equal(page.get("earlyMonths").value, "3");
+  assert.equal(page.text("start-status"), "Churn is now 2.1732% a month for the first 3 months and 2.3905% a month after, the figures observed in the cohort table.");
+  assert.notDeepEqual(page.cards(), before);
+  // Everything else is as it was.
+  assert.equal(page.get("expansion").value, "5");
+  assert.equal(page.get("billing").value, "year");
+  assert.equal(page.get("line-amount-1").value, "240000");
+  assert.equal(page.get("cohorts").value.split("\n").length, 6);
+  assert.deepEqual(page.replaced, []);
+  // With no table there is nothing to ask.
+  const empty = openPage();
+  assert.equal(empty.get("use-observed-split").disabled, true);
+  assert.equal(empty.text("split-status"), "Needs a cohort table and the months the early churn applies for.");
+});
+
+test("the second cohort button types only numbers the page worked out, and only into the two churn fields", () => {
+  const app = read("app.js");
+  const press = app.slice(app.indexOf('byId("use-observed-split").addEventListener("click"'), app.indexOf('byId("save-csv").addEventListener("click"'));
+  assert.match(press, /var two = lastResult\.cohorts\.split;\s*if \(two === null\) return;/);
+  assert.match(press, /state\.earlyChurn = two\.percentEarly;\s*state\.churn = two\.percentLater;\s*state\.churnUnit = "month";\s*applyState\(state\);/);
+  assert.equal(press.match(/state\.[a-zA-Z]+ = /g).length, 3);
+  const ltv = read("ltv.js");
+  assert.match(ltv, /percentEarly: percentText\(early\),\s*percentLater: percentText\(later\),/);
+  // The reasons are fixed sentences with a whole number of months in them, and no pasted text.
+  const splitter = ltv.slice(ltv.indexOf("function splitChurn("), ltv.indexOf("// The cohort table. Each line is"));
+  assert.doesNotMatch(splitter, /cells|trimmed|text\b/);
+  assert.match(splitter, /var words = months === 1 \? "1 month" : months \+ " months";/);
+});
+
+test("hostile text in the new fields and a hostile cohort table reach nothing but their own boxes", () => {
+  const hostile = '<img src=x onerror=alert(1)>';
+  const page = openPage();
+  typeSimple(page);
+  page.type("earlyChurn", hostile);
+  page.type("earlyMonths", "javascript:alert(1)");
+  page.type("contraction", '=HYPERLINK("http://bad.example")');
+  page.pick("billing", "<script>alert(1)</script>");
+  page.type("asOf", "2026-06");
+  page.type("cohorts", "@someone, 3, 3\n2026-04, 100, 81\n2026-03, 1000, 405\n" + hostile + ", 1, 1");
+  const own = ["earlyChurn", "earlyMonths", "contraction", "billing", "cohorts"];
+  const leak = /onerror|alert|HYPERLINK|bad\.example|someone|javascript|<script/;
+  const check = () =>
+    page.made.forEach((node) => {
+      if (own.includes(node.id)) return;
+      assert.doesNotMatch(node.text, leak);
+      assert.doesNotMatch(String(node.value), leak);
+      Object.keys(node.attributes).forEach((key) => assert.doesNotMatch(node.attributes[key], leak, key));
+      assert.doesNotMatch(String(node.id), leak);
+      assert.doesNotMatch(node.className, leak);
+    });
+  check();
+  assert.deepEqual(page.cards(), ["$600", "12 months", "20 months", "$1,000", "1.7x"], "none of it is used");
+  ["earlyChurn-error", "earlyMonths-error", "contraction-error"].forEach((id) => assert.equal(page.get(id).hidden, false, id));
+  assert.equal(page.rows("payback-rows")[3][0], "Cash payback, monthly billing", "an unknown billing choice is monthly");
+  page.click("copy-summary");
+  page.click("copy-link");
+  page.click("save-csv");
+  assert.doesNotMatch(page.copied[0], leak);
+  assert.doesNotMatch(page.copied[1], leak);
+  assert.doesNotMatch(page.copied[1], /ec=|em=|ct=|bi=/);
+  assert.doesNotMatch(page.downloads[0].text, leak);
+  // With real months typed, the button types the page's own numbers.
+  page.type("earlyMonths", "2");
+  page.click("use-observed-split");
+  assert.equal(page.get("earlyChurn").value, "10");
+  assert.equal(page.get("churn").value, "50");
+  check();
+  assert.equal(page.made.filter((node) => node.tagName === "img" || node.tagName === "script").length, 0);
+});
+
+const NEW_HOSTILE_LINKS = [
+  "#v=1&sp=A:1:1&bi=<script>alert(1)</script>",
+  "#v=1&sp=A:1:1&bi=y&bi=q",
+  "#v=1&sp=A:1:1&bi=__proto__",
+  "#v=1&sp=A:1:1&ec=1&em=javascript:alert(1)",
+  "#v=1&sp=A:1:1&ct=%3Cimg%20src%3Dx%3E",
+  "#v=1&sp=A:1:1&em=99999999999999999999",
+];
+for (const link of NEW_HOSTILE_LINKS) {
+  test(`a hostile link with a new key is ignored whole: ${link.slice(13, 50)}`, () => {
+    const page = openPage(link);
+    assert.equal(page.get("line-amount-0").value, "");
+    assert.equal(page.get("billing").value, "month");
+    assert.equal(page.get("earlyMonths").value, "");
+    assert.deepEqual(page.replaced, []);
+    assert.equal(page.made.filter((node) => node.tagName === "img" || node.tagName === "script").length, 0);
+  });
+}
+
+test("a link with the three new inputs opens with them in their fields and the same figures", () => {
+  const page = openPage();
+  page.click("load-example");
+  page.type("earlyChurn", "60");
+  page.type("earlyMonths", "3");
+  page.type("contraction", "0.5");
+  page.pick("billing", "quarter");
+  page.click("copy-link");
+  const link = page.copied[0].slice(PAGE.length);
+  assert.match(link, /&ec=60&em=3&ct=0\.5&bi=q&co=/);
+  const opened = openPage(link);
+  assert.deepEqual(opened.cards(), page.cards());
+  assert.deepEqual(opened.rows("payback-rows"), page.rows("payback-rows"));
+  assert.deepEqual(opened.rows("retention-rows"), page.rows("retention-rows"));
+  assert.deepEqual(["earlyChurn", "earlyMonths", "contraction", "billing"].map((id) => opened.get(id).value), ["60", "3", "0.5", "quarter"]);
+  assert.deepEqual(opened.replaced, [PAGE]);
+});
+
+test("clearing takes the new inputs away too", () => {
+  const page = openPage();
+  page.click("load-example");
+  page.type("earlyChurn", "60");
+  page.type("earlyMonths", "3");
+  page.type("contraction", "0.5");
+  page.click("clear");
+  assert.deepEqual(["earlyChurn", "earlyMonths", "contraction", "billing"].map((id) => page.get(id).value), ["", "", "", "month"]);
+});
+
+test("the page explains the three new inputs where it explains everything else", () => {
+  const how = html.slice(html.indexOf('id="how"'), html.indexOf('id="limits"'));
+  ["<strong>Early and later churn</strong>", "<strong>Early and later churn from the cohort table</strong>", "<strong>Contraction</strong>", "<strong>Cash payback</strong>", "<strong>Billing timing does not change lifetime value</strong>"].forEach((term) => assert.ok(how.includes(term), term));
+  assert.ok(how.includes("(1 - yearly logo churn) x (1 + yearly expansion) x (1 - yearly contraction)"));
+  const limits = html.slice(html.indexOf('id="limits"'));
+  assert.match(limits, /a customer who leaves part way through a prepaid term has already paid for the rest/);
+  assert.match(limits, /a step from one rate to the other at a month you pick/);
+});
+
+test("the README's figures for the three newer inputs match a real run", () => {
+  const start = readme.indexOf("### The three newer inputs, tried on the example");
+  const section = readme.slice(start, readme.indexOf("## Privacy"));
+  assert.ok(start > 0);
+  const line = (label, changes) => {
+    const result = C.compute(Object.assign({}, Sample.EXAMPLE, changes));
+    const m = result.main;
+    const cards = Report.cards(result, F);
+    const cells = [label, "Month " + m.cashRevenue, "Month " + m.cashMargin, "Month " + m.breakEven, cards[2].text, cards[3].text, cards[4].text];
+    assert.ok(section.includes("| " + cells.join(" | ") + " |"), cells.join(" | "));
+    return result;
+  };
+  line("None: billed annually, upfront", {});
+  line("Billed quarterly", { billing: "quarter" });
+  line("Billed monthly", { billing: "month" });
+  const early = line("Early logo churn of 60% a year for the first 3 months", { earlyChurn: "60", earlyMonths: "3" });
+  const shrunk = line("Contraction of 0.5% a month", { contraction: "0.5" });
+  assert.equal(F.percent(early.early * 100), "7.35%");
+  assert.equal(F.percent(Math.pow(1 - early.early, 3) * 100), "79.53%");
+  assert.ok(section.includes("60% a year is 7.35% a month, so 79.53% of customers are still there after the first 3 months."));
+  assert.ok(section.includes("goes from " + F.money(C.compute(Sample.EXAMPLE).main.ltvUncapped, "USD") + " to " + F.money(early.main.ltvUncapped, "USD") + "."));
+  assert.ok(section.includes(Report.retentionNote(shrunk, F)));
+  assert.ok(section.includes("0.5% a month compounds to " + F.percent(shrunk.contractionAnnual * 100) + " a year."));
+  const three = Report.cohortNotes(C.compute(Object.assign({}, Sample.EXAMPLE, { earlyMonths: "3" })), F).find((note) => note.startsWith("Early and later"));
+  assert.ok(section.includes('"' + three.slice(0, three.indexOf(" Nothing on this page")) + '"'));
+  assert.ok(section.includes('"' + C.compute(Object.assign({}, Sample.EXAMPLE, { earlyMonths: "12" })).cohorts.splitReason + '"'));
+  assert.ok(readme.includes("\n" + Report.BILLING_NOTE + "\n"));
+});
+
+test("the README defines the terms of the three newer inputs, and its limits match the code", () => {
+  const section = readme.slice(readme.indexOf("## How this is worked out"), readme.indexOf("## The example"));
+  [
+    "| Share still a customer in month t, with an early churn for N months |",
+    "| Expected lifetime, with an early churn |",
+    "| Observed early churn |",
+    "| Observed later churn |",
+    "| Contraction for a year | 1 - (1 - monthly contraction)^12 |",
+    "| Monthly change in what a customer who stays pays | (1 + monthly expansion) x (1 - monthly contraction) - 1 |",
+    "| Net revenue retention for a year, with contraction | (1 - yearly logo churn) x (1 + yearly expansion) x (1 - yearly contraction) |",
+    "| Cash collected by month t |",
+    "| Cash payback |",
+    "| Cash payback on gross margin |",
+    "**Billing timing does not change lifetime value.**",
+  ].forEach((term) => assert.ok(section.includes(term), term));
+  assert.ok(readme.includes(`The early months can be 1 to ${C.MAX_MONTHS}`));
+  assert.ok(readme.includes("from 0 to 100 percent a month"));
+  // The README's lifetime formula, checked against the math: 50% for 1 month, then 5%.
+  const m = C.compute({ lines: [{ amount: "600" }], customers: "1", arpa: "100", margin: "50", churn: "5", cap: "", earlyChurn: "50", earlyMonths: "1" }).main;
+  assert.ok(Math.abs(m.lifetimeUncapped - ((1 - Math.pow(0.5, 1)) / 0.5 + Math.pow(0.5, 1) / 0.05)) < 1e-9);
 });

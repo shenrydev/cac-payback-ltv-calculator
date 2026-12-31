@@ -202,3 +202,78 @@ test("hostile text pasted as a cohort table never reaches the file", () => {
   text.split("\r\n").forEach((line) => assert.doesNotMatch(line, /^[=+@-]|,[=+@]/, line));
   assert.ok(text.includes("\r\n2026-01,5,10,9,1,"));
 });
+
+// Early churn, contraction and billing in the download.
+
+test("the new rows sit at the end of the inputs and at the end of the results, so no older row moves", () => {
+  const rows = exampleRows();
+  const items = (section) => rows.filter((row) => row[0] === section).map((row) => row[1]);
+  assert.deepEqual(items("Input"), [
+    "New customers won",
+    "Lag between spend and wins",
+    "Average revenue per account",
+    "Gross margin",
+    "Logo churn",
+    "Expansion",
+    "Net revenue retention",
+    "Discount rate",
+    "Cap on lifetime",
+    "Early logo churn",
+    "Early churn applies for",
+    "Contraction",
+    "Billing",
+  ]);
+  assert.deepEqual(items("Result").slice(0, 3), ["CAC", "Margin per account each month", "Gross margin payback"]);
+  assert.deepEqual(items("Result").slice(-6), [
+    "LTV to CAC",
+    "Early monthly churn",
+    "Contraction for a year",
+    "Expansion for a year, net of contraction",
+    "Cash payback, annual upfront billing",
+    "Cash payback on gross margin, annual upfront billing",
+  ]);
+  assert.equal(items("Result").length, 23);
+  // The column names and the width are what they were.
+  assert.deepEqual(rows[3].slice(0, 5), ["Section", "Item", "Value", "Unit", "Note"]);
+  rows.forEach((row) => assert.equal(row.length, 11));
+});
+
+test("the example's new rows: blank where nothing is typed, and the cash payback months as numbers", () => {
+  const rows = exampleRows();
+  assert.deepEqual(find(rows, "Input", "Early logo churn").slice(2, 5), ["", "percent a year", ""]);
+  assert.deepEqual(find(rows, "Input", "Early churn applies for").slice(2, 5), ["", "months", ""]);
+  assert.deepEqual(find(rows, "Input", "Contraction").slice(2, 5), ["", "percent a month", ""]);
+  assert.deepEqual(find(rows, "Input", "Billing").slice(2, 5), ["annual upfront", "", "Each payment is 12 months of revenue, paid at the start of those months."]);
+  assert.deepEqual(find(rows, "Result", "Cash payback, annual upfront billing").slice(2, 5), [1, "month", ""]);
+  assert.deepEqual(find(rows, "Result", "Cash payback on gross margin, annual upfront billing").slice(2, 5), [13, "month", ""]);
+  assert.equal(find(rows, "Result", "Early monthly churn")[2], "");
+  assert.equal(find(rows, "Result", "Contraction for a year")[2], "");
+});
+
+test("the download holds the early churn, the contraction and what they come to", () => {
+  const rows = rowsFor({ lines: [{ amount: "600" }], customers: "1", arpa: "100", margin: "50", churn: "20", churnUnit: "year", expansion: "10", contraction: "1", earlyChurn: "60", earlyMonths: "3", cap: "", billing: "quarter" });
+  assert.deepEqual(find(rows, "Input", "Early logo churn").slice(2, 5), [60, "percent a year", ""]);
+  assert.deepEqual(find(rows, "Input", "Early churn applies for").slice(2, 4), [3, "months"]);
+  assert.deepEqual(find(rows, "Input", "Contraction").slice(2, 4), [1, "percent a month"]);
+  assert.deepEqual(find(rows, "Result", "Early monthly churn").slice(2, 4), [7.3515, "percent a month"]);
+  assert.deepEqual(find(rows, "Result", "Contraction for a year").slice(2, 4), [11.3615, "percent a year"]);
+  assert.deepEqual(find(rows, "Result", "Expansion for a year, net of contraction").slice(2, 4), [-2.4977, "percent a year"]);
+  assert.deepEqual(find(rows, "Result", "Net revenue retention for a year").slice(2, 5), [78.0019, "percent a year", "(1 - yearly logo churn) x (1 + yearly expansion) x (1 - yearly contraction)"]);
+  assert.equal(typeof find(rows, "Result", "Cash payback, quarterly billing")[2], "number");
+  const unused = rowsFor({ lines: [{ amount: "600" }], customers: "1", arpa: "100", margin: "50", churn: "5", earlyChurn: "60" });
+  assert.equal(find(unused, "Input", "Early logo churn")[4], "Not used: its months are not typed");
+});
+
+test("a cash payback that is never reached is an empty cell with the reason beside it", () => {
+  const rows = rowsFor({ lines: [{ amount: "600" }], customers: "1", arpa: "100", margin: "0", churn: "5", cap: "6" });
+  assert.deepEqual(find(rows, "Result", "Cash payback, monthly billing").slice(2, 5), ["", "month", "Not reached within the cap of 6 months."]);
+  assert.deepEqual(find(rows, "Result", "Cash payback on gross margin, monthly billing").slice(2, 5), ["", "month", "Margin per account is zero or below, so the cost is never earned back."]);
+  assert.doesNotMatch(Csv.serialize(rows), /NaN|Infinity|undefined|null/);
+});
+
+test("hostile text in the new fields never reaches the file", () => {
+  const rows = rowsFor({ lines: [{ amount: "600" }], customers: "1", arpa: "100", margin: "50", churn: "5", earlyChurn: "=cmd|' /C calc'!A0", earlyMonths: "@SUM(1)", contraction: "+1+1", billing: "=HYPERLINK(\"http://bad.example\")" });
+  const text = Csv.serialize(rows);
+  assert.doesNotMatch(text, /cmd|calc|SUM|HYPERLINK|bad\.example/);
+  assert.equal(find(rows, "Input", "Billing")[2], "monthly");
+});

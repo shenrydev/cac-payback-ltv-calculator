@@ -125,6 +125,24 @@
               </select>
             </div>
             <div class="field">
+              <label for="earlyChurn">Early logo churn (%, optional)</label>
+              <input id="earlyChurn" type="text" inputmode="decimal" maxlength="40" autocomplete="off" spellcheck="false" aria-describedby="earlyChurn-help earlyChurn-error" />
+              <p class="help" id="earlyChurn-help">
+                A second churn rate for a customer's first months, in the unit picked for churn.
+                Leave it empty and the one rate above is used for every month.
+              </p>
+              <p class="error" id="earlyChurn-error" hidden></p>
+            </div>
+            <div class="field">
+              <label for="earlyMonths">Early churn applies for the first (months)</label>
+              <input id="earlyMonths" type="text" inputmode="numeric" maxlength="40" autocomplete="off" spellcheck="false" aria-describedby="earlyMonths-help earlyMonths-error" />
+              <p class="help" id="earlyMonths-help">
+                That share of customers leaves after each of these months. From then on the churn
+                above applies. Typed alone, it asks the cohort table for an early and a later rate.
+              </p>
+              <p class="error" id="earlyMonths-error" hidden></p>
+            </div>
+            <div class="field">
               <label for="expansion">Expansion per year (%, optional)</label>
               <input id="expansion" type="text" inputmode="decimal" maxlength="40" autocomplete="off" spellcheck="false" aria-describedby="expansion-help expansion-error" />
               <p class="help" id="expansion-help">How much the revenue of a customer who stays grows in a year.</p>
@@ -141,6 +159,15 @@
               <p class="error" id="nrr-error" hidden></p>
             </div>
             <div class="field">
+              <label for="contraction">Contraction per month (%, optional)</label>
+              <input id="contraction" type="text" inputmode="decimal" maxlength="40" autocomplete="off" spellcheck="false" aria-describedby="contraction-help contraction-error" />
+              <p class="help" id="contraction-help">
+                Revenue lost each month to downgrades by customers who stay. It is counted apart from
+                logo churn and netted against expansion.
+              </p>
+              <p class="error" id="contraction-error" hidden></p>
+            </div>
+            <div class="field">
               <label for="discount">Discount rate per year (%, optional)</label>
               <input id="discount" type="text" inputmode="decimal" maxlength="40" autocomplete="off" spellcheck="false" aria-describedby="discount-help discount-error" />
               <p class="help" id="discount-help">Makes money that arrives later count for less. Leave it empty to count every month in full.</p>
@@ -155,6 +182,18 @@
                 number to change, not as advice. Empty it for no cap.
               </p>
               <p class="error" id="cap-error" hidden></p>
+            </div>
+            <div class="field">
+              <label for="billing">Customers are billed</label>
+              <select id="billing" aria-describedby="billing-help">
+                <option value="month">Monthly</option>
+                <option value="quarter">Quarterly, upfront</option>
+                <option value="year">Annually, upfront</option>
+              </select>
+              <p class="help" id="billing-help">
+                Moves when the cash arrives. It changes cash payback and nothing else: lifetime
+                value is the same for every choice.
+              </p>
             </div>
           </div>
         </section>
@@ -182,8 +221,8 @@
           <p class="help">
             Up to 6 rows, such as a channel or a plan, each with its own spend and customers. A
             segment's revenue and churn use the units picked above. Leave either empty to use the
-            overall figure. Margin, expansion, discount rate and cap are the overall ones. A row
-            left wholly empty is skipped.
+            overall figure. Margin, expansion, contraction, early churn, billing, discount rate and
+            cap are the overall ones. A row left wholly empty is skipped.
           </p>
           <div id="segments"></div>
           <div class="actions">
@@ -221,6 +260,10 @@
           <div class="actions">
             <button type="button" id="use-observed" class="button">Use the observed churn as the churn input</button>
             <span id="cohort-status" class="help" role="status"></span>
+          </div>
+          <div class="actions">
+            <button type="button" id="use-observed-split" class="button">Use the observed early and later churn</button>
+            <span id="split-status" class="help" role="status"></span>
           </div>
         </section>
       </form>
@@ -286,7 +329,7 @@
           <h3 id="definitions-title">The definitions in use</h3>
           <ul class="plain" id="definitions"></ul>
 
-          <h3 id="payback-title">Payback, three ways</h3>
+          <h3 id="payback-title">Payback, each way</h3>
           <div class="table-wrap" tabindex="0" role="region" aria-labelledby="payback-title">
             <table id="payback-table" class="figures" aria-labelledby="payback-title">
               <thead>
@@ -299,6 +342,7 @@
               <tbody id="payback-rows"></tbody>
             </table>
           </div>
+          <p class="help" id="payback-note"></p>
 
           <h3 id="ltv-title">Lifetime value, each way</h3>
           <div class="table-wrap" tabindex="0" role="region" aria-labelledby="ltv-title">
@@ -333,8 +377,9 @@
             </div>
             <p class="help">
               Net revenue retention here is what a group of customers pays after a year, as a
-              share of what the same group paid at the start. The only loss this page counts is
-              customers who leave, and expansion applies to everyone who stays. Definitions vary:
+              share of what the same group paid at the start. With no contraction typed, the only
+              loss this page counts is customers who leave, and expansion applies to everyone who
+              stays. Type a contraction rate to count downgrades by the ones who stay. Definitions vary:
               some count downgrades apart, some leave out customers who left, and some measure a
               different period. Check which one a figure from elsewhere uses before typing it.
             </p>
@@ -452,6 +497,11 @@
           <li><strong>When expansion is as large as churn</strong>, each month is worth as much as the one before or more, so the sum has no end. The page gives no uncapped figure then, and needs a cap. The one exception is the discounted figure: with no cap it still has an end when (1 - monthly churn) x (1 + monthly expansion) is below 1 + monthly discount rate, and the page shows it.</li>
           <li><strong>Net revenue retention for a year</strong> = (1 - yearly logo churn) x (1 + yearly expansion). Typed instead of expansion, it is turned back: yearly expansion = net revenue retention / (1 - yearly logo churn) - 1. That can come out below zero, which means the customers who stay pay less over time. Typing both is refused, and lifetime value and the curve wait until one is cleared.</li>
           <li><strong>Observed churn of a cohort</strong> = 1 - (still active / customers at start)^(1 / months elapsed), with months counted from the cohort's start month to the as of month you set. For all cohorts together it is the one monthly rate that, applied to each cohort for its own months, leaves the same total still active. A cohort that started with fewer than 20 customers gets a note with its counts. That 20 is a round number, not a statistical test.</li>
+          <li><strong>Early and later churn</strong>: with an early churn and its months N typed, the early share of customers leaves after each of months 1 to N, and the churn above applies after every later month. The share still a customer in month t is (1 - early churn)^(t - 1) up to month N + 1, and (1 - early churn)^N x (1 - later churn)^(t - 1 - N) after it. Lifetime, every lifetime value, the curve, the break-even month, the sensitivity rows and the segments use both rates. With either one blank there is one rate, and every figure is what it was.</li>
+          <li><strong>Early and later churn from the cohort table</strong>: the early rate is the one monthly rate that fits the cohorts no older than N months. The later rate is the one that, after N months at the early rate, leaves the older cohorts with the customers they still have. It needs a cohort on each side of N. When the table cannot give two rates, the page says why.</li>
+          <li><strong>Contraction</strong>: a monthly rate at which the revenue of customers who stay shrinks through downgrades. It is netted against expansion: each month, what a customer who stays pays is multiplied by (1 + monthly expansion) x (1 - monthly contraction). For a year, contraction is 1 - (1 - monthly contraction)^12, and net revenue retention is (1 - yearly logo churn) x (1 + yearly expansion) x (1 - yearly contraction).</li>
+          <li><strong>Cash payback</strong>: the first month where the cash collected from one customer reaches CAC. A payment arrives at the start of the months it covers: every month, every 3 months or every 12. Each payment is the expected revenue of the months it covers, with churn and expansion counted. The figure on gross margin multiplies each payment by gross margin, and with monthly billing it is the break-even month.</li>
+          <li><strong>Billing timing does not change lifetime value</strong>: it moves when the cash arrives, not how much is earned. Lifetime value, the curve and the break-even month are counted month by month as revenue is earned.</li>
           <li><strong>Sensitivity</strong>: every figure again, with churn and gross margin each moved down and up by your step.</li>
           <li><strong>Segments</strong>: the same formulas on each row's own spend, customers, revenue and churn.</li>
         </ul>
@@ -462,11 +512,13 @@
         <ul class="plain">
           <li>It is arithmetic on your own numbers. It assumes churn, margin and revenue per account stay as they are, which is the part most likely to be wrong.</li>
           <li>There are no benchmarks and no targets in it. The page never says whether a figure is good. The example's numbers are made up.</li>
-          <li>One churn rate stands in for every month of a customer's life. Real churn is often higher early and lower later.</li>
-          <li>Churn here is logo churn: customers who leave. It is not revenue churn, and expansion is typed apart from it.</li>
+          <li>Churn is one steady rate, or two when you type an early one: a step from one rate to the other at a month you pick. Real churn changes more smoothly than that.</li>
+          <li>Churn here is logo churn: customers who leave. Revenue lost to downgrades is the contraction rate, typed apart from it. Contraction is one steady monthly rate on every customer who stays.</li>
+          <li>Cash payback takes each payment as the expected revenue of the months it covers. It does not count that a customer who leaves part way through a prepaid term has already paid for the rest, and it knows nothing of late payment, refunds or discounts for paying upfront.</li>
+          <li>The early and later rates from the cohort table are two counts per cohort turned into two steady rates. A table with few cohorts on one side of the early months rests on very little.</li>
           <li>The lag is a label and an addition. The page does not move spend or customers between periods. You pick the right periods.</li>
           <li>With a cap, every figure depends on the cap. With expansion as large as churn, it depends on little else.</li>
-          <li>Net revenue retention is defined more than one way. The one here has no downgrades apart from customers who leave, so a figure from a billing system may not match it.</li>
+          <li>Net revenue retention is defined more than one way. With no contraction typed, the one here has no downgrades apart from customers who leave, so a figure from a billing system may not match it.</li>
           <li>The observed churn is two counts per cohort turned into one steady rate. It cannot see when in those months customers left, and a small cohort moves a lot with one customer. The page reports the counts and makes no claim about what they prove.</li>
           <li>Segments are not checked against the totals. Their spend and customers do not have to add up to the figures above.</li>
           <li>Five currencies are offered. The currency changes the sign shown and nothing else. Nothing is converted.</li>

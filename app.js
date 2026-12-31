@@ -14,7 +14,7 @@
   var CSV_NAME = "cac-payback-ltv-results.csv";
 
   // The fields that are always on the page, by id. Each is also a key of the inputs.
-  var TEXT_FIELDS = ["customers", "lag", "arpa", "margin", "churn", "expansion", "nrr", "discount", "cap", "churnStep", "marginStep", "asOf"];
+  var TEXT_FIELDS = ["customers", "lag", "arpa", "margin", "churn", "expansion", "nrr", "discount", "cap", "churnStep", "marginStep", "asOf", "earlyChurn", "earlyMonths", "contraction"];
   var SEGMENT_FIELDS = [
     ["name", "Name"],
     ["spend", "Spend"],
@@ -150,6 +150,7 @@
     byId("currency").value = state.currency;
     byId("arpaUnit").value = state.arpaUnit;
     byId("churnUnit").value = state.churnUnit;
+    byId("billing").value = state.billing;
     TEXT_FIELDS.forEach(function (key) {
       byId(key).value = state[key];
     });
@@ -162,7 +163,7 @@
 
   // The inputs as the page holds them now.
   function readForm() {
-    var state = { currency: byId("currency").value, arpaUnit: byId("arpaUnit").value, churnUnit: byId("churnUnit").value, lines: [], segments: [] };
+    var state = { currency: byId("currency").value, arpaUnit: byId("arpaUnit").value, churnUnit: byId("churnUnit").value, billing: byId("billing").value, lines: [], segments: [] };
     TEXT_FIELDS.forEach(function (key) {
       state[key] = byId(key).value;
     });
@@ -250,6 +251,16 @@
         : "Observed: " + F.percent(observed.churn * 100) + " a month from " + F.plural(observed.cohorts, "cohort", "cohorts") + ". " +
           (result.churn === null ? "No churn is typed yet." : "Typed: " + F.percent(result.churn * 100) + " a month.");
 
+    // An early and a later rate from the same table, when it can give both.
+    var two = result.cohorts.split;
+    byId("use-observed-split").disabled = two === null;
+    byId("split-status").textContent =
+      two !== null
+        ? "Observed: " + F.percent(two.early * 100) + " a month for the first " + F.months(two.months) + ", then " + F.percent(two.later * 100) + " a month."
+        : observed === null
+          ? "Needs a cohort table and the months the early churn applies for."
+          : result.cohorts.splitReason;
+
     byId("verdict").textContent = Report.verdict(result, F);
     byId("copy-box").hidden = true;
     var started = spend.typed > 0 || result.customers !== null || result.arpa !== null || result.margin !== null || result.churn !== null || observed !== null;
@@ -265,6 +276,7 @@
     fillRows("payback-rows", Report.paybackRows(result, F).map(function (row) {
       return [row.label, row.formula, row.text];
     }));
+    byId("payback-note").textContent = Report.BILLING_NOTE;
     var ltv = Report.ltvRows(result, F);
     fillRows("ltv-rows", ltv.map(function (row) {
       return [row.label, row.formula, row.text, row.ratio, row.used ? "Headline" : ""];
@@ -467,6 +479,19 @@
     state.churnUnit = "month";
     applyState(state);
     setStatus("start-status", "Churn is now " + observed.percent + "% a month, the figure observed in the cohort table.");
+  });
+
+  // The same for the early and the later rate. Both are numbers the page
+  // worked out. The months stay as typed.
+  byId("use-observed-split").addEventListener("click", function () {
+    var two = lastResult.cohorts.split;
+    if (two === null) return;
+    var state = readForm();
+    state.earlyChurn = two.percentEarly;
+    state.churn = two.percentLater;
+    state.churnUnit = "month";
+    applyState(state);
+    setStatus("start-status", "Churn is now " + two.percentEarly + "% a month for the first " + F.months(two.months) + " and " + two.percentLater + "% a month after, the figures observed in the cohort table.");
   });
 
   byId("save-csv").addEventListener("click", function () {
