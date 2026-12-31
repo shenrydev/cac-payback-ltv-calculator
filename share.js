@@ -18,6 +18,11 @@
 //   sg=Name:spend:customers:revenue:churn,...   segments (optional)
 //   co=2026-01:40:31,...   cohort rows, each month:at start:still active (optional)
 //   ao=2026-06             the month the cohort counts are as of (optional)
+//   ec=6      em=3         early churn percent, in the unit of cu, and the
+//                          months it holds for (optional)
+//   ct=0.5                 contraction percent per month (optional)
+//   bi=q                   billing: quarterly (q) or annual upfront (y). Left
+//                          out means monthly, so a link from before is the same.
 // The cohort rows are left out when the link would be longer than the page
 // accepts, so a link is never made that the page would refuse.
 // A number is plain digits with an optional decimal part, inside a fixed
@@ -55,6 +60,15 @@
     ["cs", "churnStep", 0, 100],
     ["ms", "marginStep", 0, 100],
   ];
+  // Numbers added later. They are written after the segments, so a link
+  // with none of them is the same text as it always was.
+  var LATER = [
+    ["ec", "earlyChurn", 0, 100],
+    ["em", "earlyMonths", 1, 600],
+    ["ct", "contraction", 0, 100],
+  ];
+  // Billing as it is written in the link. Monthly is never written.
+  var BILLING = { q: "quarter", y: "year" };
   var UNITS = [
     ["au", "arpaUnit"],
     ["cu", "churnUnit"],
@@ -170,6 +184,12 @@
         return [name(item.name), number(item.spend, 0, MONEY), number(item.customers, 0, 1e9), number(item.arpa, 0, MONEY), number(item.churn, 0, 100)].join(":");
       }).join(","));
     }
+    LATER.forEach(function (entry) {
+      var text = number(source[entry[1]], entry[2], entry[3]);
+      if (text !== "") parts.push(entry[0] + "=" + text);
+    });
+    if (source.billing === "quarter") parts.push("bi=q");
+    else if (source.billing === "year") parts.push("bi=y");
     var short = parts.join("&");
     var rows = cohortRows(source.cohorts);
     var asOf = asOfMonth(source.asOf);
@@ -219,7 +239,7 @@
     if (typeof fragment !== "string" || fragment.length > MAX_LENGTH) return null;
     var text = fragment.charAt(0) === "#" ? fragment.slice(1) : fragment;
     var pairs = text.split("&");
-    if (pairs[0] !== VERSION || pairs.length < 2 || pairs.length > 20) return null;
+    if (pairs[0] !== VERSION || pairs.length < 2 || pairs.length > 24) return null;
     var found = Object.create(null);
     for (var i = 1; i < pairs.length; i++) {
       var cut = pairs[i].indexOf("=");
@@ -249,8 +269,12 @@
       segments: [],
       cohorts: "",
       asOf: "",
+      earlyChurn: "",
+      earlyMonths: "",
+      contraction: "",
+      billing: "month",
     };
-    var known = ["sp", "cur", "sg", "co", "ao"];
+    var known = ["sp", "cur", "sg", "co", "ao", "bi"];
 
     var items = found.sp.split(",");
     if (items.length < 1 || items.length > MAX_LINES) return null;
@@ -267,8 +291,9 @@
       if (CURRENCIES.indexOf(found.cur) === -1) return null;
       state.currency = found.cur;
     }
-    for (var n = 0; n < NUMBERS.length; n++) {
-      var entry = NUMBERS[n];
+    var numbers = NUMBERS.concat(LATER);
+    for (var n = 0; n < numbers.length; n++) {
+      var entry = numbers[n];
       known.push(entry[0]);
       if (!(entry[0] in found)) continue;
       var value = readNumber(found[entry[0]], entry[2], entry[3], entry[0] === "gm" ? SIGNED : NUMBER);
@@ -280,6 +305,11 @@
       if (!(UNITS[u][0] in found)) continue;
       if (!UNIT.test(found[UNITS[u][0]])) return null;
       state[UNITS[u][1]] = found[UNITS[u][0]] === "y" ? "year" : "month";
+    }
+
+    if ("bi" in found) {
+      if (!Object.prototype.hasOwnProperty.call(BILLING, found.bi)) return null;
+      state.billing = BILLING[found.bi];
     }
 
     if ("sg" in found) {

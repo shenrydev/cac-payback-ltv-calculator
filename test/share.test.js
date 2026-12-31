@@ -11,7 +11,10 @@ const OLD_LINK =
   "v=1&sp=Paid%20media:180000:1,Sales%20team%20pay:240000:1,Marketing%20team%20pay:96000:1,Tools%20and%20software:24000:1,Brand%20and%20events:60000:0" +
   "&cur=USD&n=120&lag=2&ar=500&gm=80&ch=24&ex=5&dr=10&cap=60&cs=4&ms=5&au=m&cu=y" +
   "&sg=Self%20serve:90000:60:200:36,Sales%20led:330000:45:900:15,Partner:120000:15:700:20";
-const EXAMPLE_LINK = OLD_LINK + "&co=2025-07:40:30,2025-09:36:29,2025-11:44:38,2026-01:50:45,2026-03:15:14,2026-05:48:47&ao=2026-06";
+// The example as a link made before early churn, contraction and billing existed.
+const OLDER_LINK = OLD_LINK + "&co=2025-07:40:30,2025-09:36:29,2025-11:44:38,2026-01:50:45,2026-03:15:14,2026-05:48:47&ao=2026-06";
+// The example is billed once a year, and nothing else in it is new.
+const EXAMPLE_LINK = OLD_LINK + "&bi=y&co=2025-07:40:30,2025-09:36:29,2025-11:44:38,2026-01:50:45,2026-03:15:14,2026-05:48:47&ao=2026-06";
 
 const base = (changes) => Object.assign(C.emptyState(), { lines: [{ name: "All", amount: "600", included: true }] }, changes || {});
 
@@ -31,7 +34,7 @@ test("the link of the example gives the same figures as the example", () => {
 // Links made before net revenue retention and the cohort table existed.
 
 test("a link made before the new inputs existed still opens, with the new inputs empty", () => {
-  const before = Object.assign({}, Sample.EXAMPLE, { cohorts: "", asOf: "" });
+  const before = Object.assign({}, Sample.EXAMPLE, { cohorts: "", asOf: "", billing: "month" });
   assert.deepEqual(Share.decode(OLD_LINK), C.normalize(before));
   assert.equal(Share.decode(OLD_LINK).nrr, "");
   assert.equal(Share.decode(OLD_LINK).cohorts, "");
@@ -40,7 +43,7 @@ test("a link made before the new inputs existed still opens, with the new inputs
 
 test("a link made before the new inputs existed gives the same figures as it always did", () => {
   const old = C.compute(Share.decode(OLD_LINK));
-  const now = C.compute(Sample.EXAMPLE);
+  const now = C.compute(Object.assign({}, Sample.EXAMPLE, { billing: "month" }));
   assert.deepEqual(old.main, now.main);
   assert.deepEqual(old.sensitivity, now.sensitivity);
   assert.deepEqual(old.segments, now.segments);
@@ -58,7 +61,7 @@ test("a link made before the new inputs existed gives the same figures as it alw
 });
 
 test("inputs with no net revenue retention and no cohort table make the same link as before", () => {
-  const before = Object.assign({}, Sample.EXAMPLE, { cohorts: "", asOf: "" });
+  const before = Object.assign({}, Sample.EXAMPLE, { cohorts: "", asOf: "", billing: "month" });
   assert.equal(Share.encode(C.normalize(before)), OLD_LINK);
   assert.doesNotMatch(Share.encode(C.emptyState()), /nr=|co=|ao=/);
 });
@@ -422,4 +425,83 @@ test("every link the page can make is one the page accepts, with the table in or
   }
   // Both cases happen: the table travels when it fits and is left out when it does not.
   assert.ok(inside > 20 && outside > 5, `${inside} in, ${outside} out`);
+});
+
+// Early churn, contraction and billing in a link.
+
+test("the example's link from before billing existed still opens, as monthly billing with the same figures", () => {
+  const state = Share.decode(OLDER_LINK);
+  assert.deepEqual(state, C.normalize(Object.assign({}, Sample.EXAMPLE, { billing: "month" })));
+  assert.deepEqual([state.earlyChurn, state.earlyMonths, state.contraction, state.billing], ["", "", "", "month"]);
+  const old = C.compute(state);
+  const now = C.compute(Sample.EXAMPLE);
+  // Billing moves cash payback and nothing else.
+  const strip = (m) => Object.assign({}, m, { cashRevenue: null, cashMargin: null });
+  assert.deepEqual(strip(old.main), strip(now.main));
+  assert.deepEqual(old.cohorts, now.cohorts);
+  assert.equal(old.nrr, now.nrr);
+  assert.equal(Math.round(old.main.ltv * 100) / 100, 12110.8);
+  assert.equal(Math.round(old.main.lifetime * 1000) / 1000, 33.014);
+  assert.equal(old.main.breakEven, 13);
+  assert.equal(old.earlyUsed, false);
+  assert.equal(old.contraction, null);
+  // Opened and copied again, it is the same link, character for character.
+  assert.equal(Share.encode(state), OLDER_LINK);
+  assert.equal(Share.encode(Share.decode(OLD_LINK)), OLD_LINK);
+});
+
+test("inputs with none of the new ones make a link with none of the new keys", () => {
+  assert.doesNotMatch(Share.encode(C.emptyState()), /ec=|em=|ct=|bi=/);
+  assert.doesNotMatch(Share.encode(base({ billing: "month" })), /bi=/);
+  assert.doesNotMatch(Share.encode(base({ billing: "weekly" })), /bi=/);
+});
+
+test("early churn, its months, contraction and billing round trip under their own keys", () => {
+  const state = base({ churn: "3", earlyChurn: "8.5", earlyMonths: "3", contraction: "0.75", billing: "quarter" });
+  const link = Share.encode(state);
+  assert.match(link, /&ec=8\.5&em=3&ct=0\.75&bi=q$/);
+  assert.deepEqual(Share.decode(link), state);
+  assert.equal(Share.decode(Share.encode(base({ billing: "year" }))).billing, "year");
+  assert.deepEqual(C.compute(Share.decode(link)), C.compute(state));
+  // Each travels alone too.
+  assert.equal(Share.decode("v=1&sp=A:1:1&em=6").earlyMonths, "6");
+  assert.equal(Share.decode("v=1&sp=A:1:1&ec=0").earlyChurn, "0");
+  assert.equal(Share.decode("v=1&sp=A:1:1&ct=100").contraction, "100");
+});
+
+test("the new keys sit after the segments and before the cohort table, so the table is still the part left out of a long link", () => {
+  const link = Share.encode(Object.assign({}, C.normalize(Sample.EXAMPLE), { earlyChurn: "6", earlyMonths: "3", contraction: "0.5" }));
+  assert.match(link, /&sg=[^&]+&ec=6&em=3&ct=0\.5&bi=y&co=[^&]+&ao=2026-06$/);
+  const rows = Array.from({ length: 120 }, (_, i) => "2020-01, 1000000000, 999999999").join("\n");
+  const name = "\u5e7f".repeat(40);
+  const long = base({ lines: Array.from({ length: 8 }, () => ({ name, amount: "1", included: true })), segments: Array.from({ length: 6 }, () => ({ name, spend: "1", customers: "1", arpa: "1", churn: "1" })), cohorts: rows, asOf: "2026-06", earlyChurn: "6", earlyMonths: "3", contraction: "0.5", billing: "year" });
+  assert.equal(Share.leavesOutCohorts(long), true);
+  const short = Share.encode(long);
+  assert.match(short, /&ec=6&em=3&ct=0\.5&bi=y$/);
+  assert.equal(Share.decode(short).billing, "year");
+});
+
+test("a new key with a value outside its fixed form makes the whole link void", () => {
+  const bad = [
+    "ec=101", "ec=-1", "ec=abc", "ec=", "ec=1e1", "ec=5%25",
+    "em=0", "em=601", "em=-3", "em=", "em=three", "em=0x10",
+    "ct=100.5", "ct=-0.5", "ct=", "ct=<script>", "ct=1,5",
+    "bi=m", "bi=", "bi=year", "bi=Q", "bi=qq", "bi=__proto__", "bi=constructor", "bi=toString", "bi=%3Cscript%3E", "bi=q&bi=y",
+  ];
+  for (const pair of bad) assert.equal(Share.decode("v=1&sp=A:1:1&" + pair), null, pair);
+  assert.equal(Share.decode("v=1&sp=A:1:1&ec=100&em=600&ct=0&bi=q").billing, "quarter");
+});
+
+test("what is typed badly in a new field is left out of the link, never copied into it", () => {
+  const link = Share.encode(base({ earlyChurn: "<img src=x>", earlyMonths: "javascript:1", contraction: "=1+1", billing: "<script>" }));
+  assert.doesNotMatch(link, /ec=|em=|ct=|bi=|img|script|javascript/);
+  assert.match(Share.encode(base({ earlyChurn: "8%", earlyMonths: " 3 ", contraction: "0.50" })), /&ec=8&em=3&ct=0\.5$/);
+});
+
+test("a link with every key there is still opens, and one key more than that is refused", () => {
+  const all = "v=1&sp=A:1:1&cur=USD&n=1&lag=1&ar=1&gm=1&ch=1&ex=1&nr=1&dr=1&cap=1&cs=1&ms=1&au=m&cu=m&sg=B:1:1:1:1&ec=1&em=1&ct=1&bi=q&co=2026-01:2:1&ao=2026-06";
+  assert.equal(all.split("&").length, 23);
+  assert.notEqual(Share.decode(all), null);
+  assert.equal(Share.decode(all + "&zz=1"), null);
+  assert.equal(Share.decode(all + "&a=1&b=1"), null);
 });

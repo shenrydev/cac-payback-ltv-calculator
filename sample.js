@@ -33,6 +33,11 @@
     // Start month, customers at start, customers still active in the as of month.
     cohorts: ["2025-07, 40, 30", "2025-09, 36, 29", "2025-11, 44, 38", "2026-01, 50, 45", "2026-03, 15, 14", "2026-05, 48, 47"].join("\n"),
     asOf: "2026-06",
+    earlyChurn: "",
+    earlyMonths: "",
+    contraction: "",
+    // Billed once a year, upfront, so cash payback differs from the others.
+    billing: "year",
   };
 
   var api = { EXAMPLE: EXAMPLE };
